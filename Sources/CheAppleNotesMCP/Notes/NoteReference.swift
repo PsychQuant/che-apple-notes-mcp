@@ -7,8 +7,8 @@ enum NoteReference: Equatable {
     /// `x-coredata://<host>/<entity>/p<PK>`. Notes puts the store UUID in the
     /// host. `list_notes` up to v0.2.0 put the account identifier there.
     case coreData(host: String, entity: String, pk: Int64)
-    /// An `x-coredata` URL of any other shape.
-    case unknownURL
+    /// An `x-coredata` URL of any other shape, with the entity it names, if any.
+    case otherURL(entity: String?)
 
     private static let scheme = "x-coredata://"
     static let noteEntity = "ICNote"
@@ -20,7 +20,7 @@ enum NoteReference: Equatable {
         }
         let parts = id.dropFirst(Self.scheme.count).split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[2].hasPrefix("p"), let pk = Int64(parts[2].dropFirst()) else {
-            self = .unknownURL
+            self = .otherURL(entity: parts.count > 1 ? String(parts[1]) : nil)
             return
         }
         self = .coreData(host: String(parts[0]), entity: String(parts[1]), pk: pk)
@@ -28,7 +28,11 @@ enum NoteReference: Equatable {
 
     /// Folders and accounts of any kind: `ICFolder`, `IMAPFolder`, `ICAccount`.
     var namesFolderOrAccount: Bool {
-        guard case .coreData(_, let entity, _) = self else { return false }
+        let entity: String
+        switch self {
+        case .coreData(_, let name, _), .otherURL(let name?): entity = name
+        case .uuid, .otherURL(nil): return false
+        }
         return entity.hasSuffix("Folder") || entity.hasSuffix("Account")
     }
 }
@@ -60,7 +64,7 @@ struct NoteIDResolver {
             // to Notes as it is, and Notes says so when it does not exist.
             let note = try? store.getNote(identifier: id, includeBody: false)
             return note?.appleScriptID ?? id
-        case .unknownURL:
+        case .otherURL:
             return id
         }
     }

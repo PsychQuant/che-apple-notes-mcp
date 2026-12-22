@@ -32,6 +32,7 @@ import Testing
                 arguments: #"{"id":"\#(created.id)","title":"After"}"#
             )
             #expect(!update.isError)
+            try await settleForNotesFlush()
 
             let get = try await client.callTool(
                 name: "get_note",

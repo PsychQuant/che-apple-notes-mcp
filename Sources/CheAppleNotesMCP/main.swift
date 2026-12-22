@@ -50,7 +50,7 @@ if CommandLine.arguments.contains("--setup") {
 }
 
 if CommandLine.arguments.contains("--cli") {
-    let server = try await CheAppleNotesMCPServer()
+    let server = try await CheAppleNotesMCPServer(keepsUndoHistory: false)
     await CLIRunner.run(server: server, args: CommandLine.arguments)
     exit(0)
 }

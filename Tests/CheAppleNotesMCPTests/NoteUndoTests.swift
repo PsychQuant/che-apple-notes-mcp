@@ -59,22 +59,30 @@ import Testing
     }
 
     // spectra-scenario: note-undo / Id from a list is used for a write / batch tools
-    @Test func `Batch tools translate every id`() async throws {
+    @Test func `Batch tools hand each note over once`() async throws {
         let ids: Value = .array([.string("NOTE-3"), .string("x-coredata://ACCT-1/ICNote/p3")])
         let server = try await makeServer()
-        _ = try await call(server, "move_notes_batch", ["ids": ids, "folder": .string("Archive")])
-        _ = try await call(server, "delete_notes_batch", ["ids": ids])
+        let moved = try await call(server, "move_notes_batch", ["ids": ids, "folder": .string("Archive")])
+        let deleted = try await call(server, "delete_notes_batch", ["ids": ids])
         let id = TestStore.noteID
-        #expect(notes.writes == ["move \(id)", "move \(id)", "delete \(id)", "delete \(id)"])
+        #expect(notes.writes == ["move \(id)", "delete \(id)"])
+        #expect(moved["moved_count"] as? Int == 1)
+        #expect(deleted["deleted_count"] as? Int == 1)
+        #expect(notes.notes[id]?.folderID == FakeNotes.trashID)
     }
 
-    @Test func `Sharing translates the id`() async throws {
-        _ = try await call(try await makeServer(), "prepare_share_note", ["id": .string("NOTE-3")])
+    /// `apple-notes-sharing-workflow` asks for the id that was given.
+    @Test func `Sharing translates the id and answers with the given one`() async throws {
+        let answer = try await call(try await makeServer(), "prepare_share_note", ["id": .string("NOTE-3")])
         #expect(notes.writes == ["share \(TestStore.noteID)"])
+        #expect(answer["id"] as? String == "NOTE-3")
     }
 
     // spectra-scenario: note-undo / Id that cannot name a note / rejected ids
-    @Test(arguments: ["x-coredata://STORE-1/ICFolder/p2", "x-coredata://STORE-1/ICAccount/p1", "NO-SUCH-NOTE"])
+    @Test(arguments: [
+        "x-coredata://STORE-1/ICFolder/p2", "x-coredata://STORE-1/ICFolder/p2/", "x-coredata://STORE-1/ICFolder/p2?x",
+        "x-coredata://STORE-1/ICAccount/p1", "NO-SUCH-NOTE"
+    ])
     func `Ids that cannot name a note are rejected`(id: String) async throws {
         let server = try await makeServer()
         await #expect(throws: NotesServerError.self) {

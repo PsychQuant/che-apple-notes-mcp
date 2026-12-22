@@ -26,6 +26,12 @@ final class NotesController {
             if case .executionFailed(number: -1728, _) = self { return true }
             return false
         }
+
+        /// Notes did not answer in time. It may still have done what was asked.
+        var isTimeout: Bool {
+            if case .executionFailed(number: -1712, _) = self { return true }
+            return false
+        }
     }
 
     // MARK: - Run
@@ -179,6 +185,10 @@ final class NotesController {
         let folderID: String
         /// `bodyHTML` is empty for a locked note.
         let locked: Bool
+        let attachmentCount: Int
+
+        /// The name does not depend on the language of the system.
+        var isInRecentlyDeleted: Bool { folderName == "Recently Deleted" }
     }
 
     /// Fetch full note metadata + body in one AppleScript roundtrip.
@@ -187,8 +197,8 @@ final class NotesController {
     /// found or the response is malformed.
     func getNoteFull(id: String) throws -> ASNoteFull {
         let parts = try runReturningList(NoteScriptBuilder.getNoteFull(id: id))
-        guard parts.count == 9 else {
-            throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 9")
+        guard parts.count == 10 else {
+            throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 10")
         }
         return ASNoteFull(
             title: parts[0],
@@ -199,7 +209,8 @@ final class NotesController {
             accountName: parts[5],
             shared: parts[6] == "true",
             folderID: parts[7],
-            locked: parts[8] == "true"
+            locked: parts[8] == "true",
+            attachmentCount: Int(parts[9]) ?? 0
         )
     }
 

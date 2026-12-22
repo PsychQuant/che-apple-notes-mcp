@@ -317,7 +317,7 @@ final class NotesStoreReader {
             return try listNotes(options: options).first {
                 host == storeUUID || host == $0.accountIdentifier
             }
-        case .coreData, .unknownURL:
+        case .coreData, .otherURL:
             return nil
         }
     }

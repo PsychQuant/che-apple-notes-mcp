@@ -10,9 +10,10 @@ struct NotesControllerTests {
 
     /// The server handles a tool call on a thread of the Swift concurrency
     /// pool. The reply to an Apple event sent from there comes many seconds late.
+    // spectra-scenario: note-undo / Call arrives on another thread / script from another thread
     @Test func scriptsRunOnTheMainThreadWhenCalledFromAnotherThread() async throws {
-        let (caller, script) = try await Task.detached {
-            (onMain(), try NotesController.onMainThread { onMain() })
+        let (caller, script) = await Task.detached {
+            (onMain(), NotesController.onMainThread { onMain() })
         }.value
         #expect(!caller)
         #expect(script)

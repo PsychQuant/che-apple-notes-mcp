@@ -239,7 +239,7 @@ enum NoteScriptBuilder {
     /// Single-roundtrip metadata + body fetch. Returns a list of text items, not
     /// tab-separated text, because a body can contain a tab: title, body_html,
     /// creation_date, modification_date, folder_name, account_name, shared,
-    /// folder_id, locked.
+    /// folder_id, locked, attachment_count.
     ///
     /// The container of a note in a nested folder is a folder whose container is
     /// again a folder, so the account is found by walking up.
@@ -271,7 +271,11 @@ enum NoteScriptBuilder {
                 end repeat
                 set accountName to name of a
             end try
-            return {name of p, noteBody, (creation date of p) as string, (modification date of p) as string, folderName, accountName, (shared of p) as string, folderID, isLocked as string}
+            set attachmentCount to 0
+            try
+                set attachmentCount to count of attachments of note id \(AppleScriptEscape.quote(id))
+            end try
+            return {name of p, noteBody, (creation date of p) as string, (modification date of p) as string, folderName, accountName, (shared of p) as string, folderID, isLocked as string, attachmentCount as string}
         end tell
         """
     }

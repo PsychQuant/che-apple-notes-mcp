@@ -114,8 +114,9 @@ import Testing
         let fallback = try #require(s.range(of: "on error"))
         let afterFallback = try #require(s.range(of: "end try", range: fallback.upperBound..<s.endIndex))
         #expect(oneRead.lowerBound < fallback.lowerBound)
-        #expect(!s[..<fallback.lowerBound].contains(/\bof n\b/))
-        #expect(!s[afterFallback.upperBound...].contains(/\bof n\b/))
+        for part in [s[..<fallback.lowerBound], s[afterFallback.upperBound...]] {
+            #expect(part.range(of: #"\bof n\b"#, options: .regularExpression) == nil)
+        }
     }
 
     @Test func moveNoteToFolderIDUsesTheID() {

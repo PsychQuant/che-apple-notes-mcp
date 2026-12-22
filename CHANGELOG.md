@@ -12,12 +12,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `undo` after `delete_note`, `update_note` or `move_note` now restores the note. Before, it could report `undone: true` and change nothing, or lose the body, because the id that `list_notes` returns could not be looked up when the old state was read. (#10)
 - `list_notes`, `get_note` and `search_notes` return the id that Notes.app uses (the store UUID, not the account identifier), so an id from a read tool works in the write tools, and `get_note` finds a note by that id in SQLite. (#10)
 - AppleScript runs on the main thread. From another thread, Notes.app's answer could arrive many seconds late, or not before the timeout. (#10)
+- Tools that change notes, and `undo` and `redo`, run one at a time. Calls that overlapped could mix up the undo history. (#10)
+- `delete_notes_batch` and `move_notes_batch` take each note once. A note that was named twice was deleted twice, and the second time permanently. (#10)
+- `undo` of `create_note` no longer deletes a note that is already in Recently Deleted, which would remove it permanently, and a `redo` that is refused leaves nothing to undo. (#10)
+- Long texts can be written: a body of about 4,500 lines or more made AppleScript stop with "Stack overflow". (#10)
+- A quotation mark followed by a combining mark is escaped. It ended the text early, and the rest was read as AppleScript. (#10)
 
 ### Changed
 
 - `undo` of `delete_note` moves the same note back from Recently Deleted and keeps its id. A new note is made only when the original is gone; the result then has `restored_as`.
-- `update_note`, `delete_note` and `move_note` return `undo_available`, and `undo_unavailable_reason` when it is `false`.
-- `undo` returns `undone: false` with a `reason` when the old state cannot be restored. An error that can pass, such as a timeout, keeps the operation so that `undo` can be tried again.
+- `update_note`, `delete_note` and `move_note` return `undo_available`, and `undo_unavailable_reason` when it is `false`. `undo_limit` says what undo may not bring back, such as attachments.
+- `get_note` finds the id that `create_note` returns in SQLite, so with Full Disk Access its `body_html` is the SQLite approximation, without formatting, and can lag a few seconds behind a write.
+- `get_note` without Full Disk Access returns `locked` and leaves out the body of a locked note. `account` is the account, also for a note in a folder inside a folder, and a body can contain a tab.
+- `get_share_metadata` also takes the `id` of a note.
+- `undo` returns `undone: false` with a `reason` when the old state cannot be restored. An error that can pass, such as a timeout, keeps the operation so that `undo` can be tried again. When the note is gone, the answer has its old title and body.
 - Note tools also accept the note's `uuid`, and reject folder and account ids.
 
 ## [0.2.0] - 2026-04-22

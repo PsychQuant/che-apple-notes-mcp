@@ -17,17 +17,17 @@ final class UndoStack {
 
     enum Operation {
         case create(id: String)
-        case update(id: String, oldTitle: String, oldBodyHTML: String?, newTitle: String?, newBodyHTML: String?)
+        case update(id: String, oldTitle: String, oldBodyHTML: String?, newTitle: String?, newBodyHTML: String?, attachments: Int = 0)
         /// `bodyHTML` is nil when Notes does not give it, as for a locked note.
-        case delete(id: String, title: String, bodyHTML: String?, folderID: String)
+        case delete(id: String, title: String, bodyHTML: String?, folderID: String, attachments: Int = 0)
         case move(id: String, fromFolderID: String, toFolder: String, toAccount: String?)
         case notCaptured(description: String, reason: String)
 
         var humanDescription: String {
             switch self {
             case .create(let id): return "created note \(id)"
-            case .update(let id, _, _, _, _): return "updated note \(id)"
-            case .delete(let id, _, _, _): return "deleted note \(id)"
+            case .update(let id, _, _, _, _, _): return "updated note \(id)"
+            case .delete(let id, _, _, _, _): return "deleted note \(id)"
             case .move(let id, _, let to, _): return "moved note \(id) to \(to)"
             case .notCaptured(let description, let reason): return "\(description) (undo not available: \(reason))"
             }
@@ -66,8 +66,11 @@ final class UndoStack {
         _ = undoStack.popLast()
     }
 
+    /// The operation to do again. It is offered to undo, except a create: redo
+    /// refuses that, so there is nothing new to revert.
     func popForRedo() -> Operation? {
         guard let op = redoStack.popLast() else { return nil }
+        if case .create = op { return op }
         undoStack.append(op)
         return op
     }

@@ -161,7 +161,7 @@ Useful for launchd jobs, shell scripts, CI pipelines, and agents that prefer sub
 
 | Tool | Description |
 |------|-------------|
-| `get_share_metadata` | Read `ZICINVITATION` row (shareURL, invitation counts, receivedDate, serverShareDataPresent) without deserializing the CKShare BLOB. Rejects `x-coredata://…` form loudly — pass the raw UUID. |
+| `get_share_metadata` | Read `ZICINVITATION` row (shareURL, invitation counts, receivedDate, serverShareDataPresent) without deserializing the CKShare BLOB. Takes the `id` or `uuid` of a note, or the UUID of a folder. |
 | `prepare_share_note` | Activate Notes.app, focus the target note, open `File → Share Note…`. User completes invitation in the native UI (spec forbids auto-fill). |
 | `prepare_share_folder` | Same flow for folders (`Share Folder…`). |
 
@@ -184,12 +184,14 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | Write | What `undo` does |
 |-------|------------------|
 | `delete_note` | Moves the same note from Recently Deleted back to its folder, attachments included. If the note is no longer there, it makes a new note with the old title and body; `restored_as` is the new id. Attachments may be missing from the new note, and its creation date is the time of the undo. |
-| `update_note` | Writes back the old title and body, whichever the update changed. Attachments that the update removed may not come back. |
+| `update_note` | Writes back the old title and body, whichever the update changed. Replacing a body removes the attachments of the note, and undo may not bring them back; `undo_limit` says so. |
 | `move_note` | Moves the note back to its old folder, found by id. |
-| `create_note`, `create_notes_batch` | Moves the created note to Recently Deleted. |
+| `create_note`, `create_notes_batch` | Moves the created note to Recently Deleted. A note that is already there stays there. |
 | `delete_notes_batch`, `move_notes_batch`, folder tools | Not covered. |
 
-`update_note`, `delete_note` and `move_note` return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note. When `undo` cannot restore the old state it returns `undone: false` and a `reason`, and changes nothing.
+`update_note`, `delete_note` and `move_note` return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note, when the deleted note was already in Recently Deleted, and always with `--cli`, where every call is a process of its own. When `undo` cannot restore the old state it returns `undone: false` and a `reason`. If the note is gone by then, `captured_title` and `captured_body_html` hold what it contained.
+
+Tools that change notes, and `undo` and `redo`, run one at a time, also when a client sends several calls at once.
 
 Note tools accept the `id` from `list_notes`, `get_note` or `create_note`, and the note's `uuid` when SQLite is available. Right after a write, `get_note` can still return the old content for a moment, because Notes.app saves to its database with a delay.
 </details>
@@ -206,7 +208,7 @@ Output returns **both** `body_text` and `body_html` for reads with `include_body
 
 // Returned by get_note
 {
-  "id": "x-coredata://<acct>/ICNote/p123",
+  "id": "x-coredata://<store>/ICNote/p123",
   "uuid": "27CD8E81-4845-4D81-98A4-E8A65F211AB8",
   "title": "Idea",
   "body_text": "Line 1\nLine 2",
@@ -252,7 +254,7 @@ Available account names typically include `iCloud`, `On My Mac`, plus any config
 - **Locked notes**: metadata only; body is AES-encrypted and cannot be decoded programmatically.
 - **Pin/unpin writes**: AppleScript doesn't expose the `pinned` attribute for writes (read OK).
 - **Attachments**: read-only metadata; no upload/replace.
-- **Body HTML from SQLite**: approximates via longest-UTF-8-string scan. If you need full HTML fidelity, use AppleScript path (requires reading via a tool that bypasses SQLite).
+- **Body HTML from SQLite**: an approximation (longest-UTF-8-string scan) without formatting, lists or images. With Full Disk Access, `get_note` always answers from SQLite, also for an id from `create_note`, so writing its `body_html` back with `update_note` removes the formatting.
 - **1 MB body cap** per note.
 - **CloudKit share creation / invitation / revocation**: explicitly NOT implemented — Notes.app's CKContainer is private. Use `prepare_share_note` / `prepare_share_folder` to open the native Share sheet; the user completes invitations manually.
 - Tested on **macOS 13/14/15**; protobuf schema may drift on future macOS.
@@ -272,7 +274,7 @@ Cover AppleScript escaping, body/HTML formatting, protobuf decoding, SQL query t
 
 ### E2E tests (`CheAppleNotesMCPE2ETests`, 11 tests as of v0.2.0)
 
-Spawn `.build/debug/CheAppleNotesMCP` as a subprocess and exercise every MCP tool over stdio JSON-RPC. Each test operates inside a dedicated `__CheMCPTest_{UUID}__` folder under **On My Mac** — the folder is created at setup and deleted at teardown. iCloud is intentionally skipped to avoid sync delays. `ShareMetadataE2ETests` covers the `notShared` / `shared=true exclude` / `shared=false include` / `x-coredata rejection` paths.
+Spawn `.build/debug/CheAppleNotesMCP` as a subprocess and exercise every MCP tool over stdio JSON-RPC. Each test operates inside a dedicated `__CheMCPTest_{UUID}__` folder under **On My Mac** — the folder is created at setup and deleted at teardown. iCloud is intentionally skipped to avoid sync delays. `ShareMetadataE2ETests` covers the `notShared` / `shared=true exclude` / `shared=false include` / `x-coredata id` paths.
 
 First-time setup:
 

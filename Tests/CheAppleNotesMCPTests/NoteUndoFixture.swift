@@ -58,7 +58,15 @@ enum TestStore {
             """
             INSERT INTO ZICCLOUDSYNCINGOBJECT (Z_PK, Z_ENT, ZIDENTIFIER, ZTITLE1, ZFOLDER, ZISPASSWORDPROTECTED)
             VALUES (3, 12, 'NOTE-3', 'Groceries', 2, 0)
+            """,
             """
+            CREATE TABLE ZICINVITATION (
+                Z_PK INTEGER PRIMARY KEY, ZROOTOBJECT INTEGER, ZROOTOBJECTTYPE VARCHAR, ZTITLE VARCHAR,
+                ZSNIPPET VARCHAR, ZSHAREURL VARCHAR, ZNOTECOUNT INTEGER, ZSUBFOLDERCOUNT INTEGER,
+                ZRECEIVEDDATE TIMESTAMP, ZSERVERSHAREDATA BLOB
+            )
+            """,
+            "INSERT INTO ZICINVITATION (Z_PK, ZROOTOBJECT, ZTITLE) VALUES (1, 3, 'Groceries')"
         ]
         if let storeUUID {
             statements.append("CREATE TABLE Z_METADATA (Z_VERSION INTEGER PRIMARY KEY, Z_UUID VARCHAR, Z_PLIST BLOB)")
@@ -72,17 +80,20 @@ enum TestStore {
 
 /// Stands in for Notes.app. It behaves the way Notes 27.4 did when it was tried
 /// on test notes: only store-form ids exist (anything else is error -1728), a
-/// deleted note stays under the same id in Recently Deleted, and writing the
-/// body sets the title to the first line.
-final class FakeNotes: NotesScripting {
+/// deleted note stays under the same id in Recently Deleted, deleting it there
+/// removes it for good, no note can be made there, and writing the body sets the
+/// title to the first line and drops the attachments.
+class FakeNotes: NotesScripting {
     struct StoredNote: Equatable {
         var title: String
         var body: String
         var folderID: String
         var locked = false
+        var attachments = 0
     }
 
     static let trashID = "x-coredata://STORE-1/ICFolder/p9"
+    static let timedOut = NotesController.ControllerError.executionFailed(number: -1712, message: "AppleEvent timed out.")
     static let noSuchObject = NotesController.ControllerError.executionFailed(number: -1728, message: "Can't get object.")
 
     var notes: [String: StoredNote] = [
@@ -97,6 +108,10 @@ final class FakeNotes: NotesScripting {
     private(set) var bodyWrites = 0
     var readError: Error?
     var writeError: Error?
+    /// How long Notes takes for a write that is not a create.
+    var writeDelay: TimeInterval = 0
+    /// Notes makes the note again, but its answer comes too late.
+    var recreateTimesOut = false
 
     private func note(_ id: String) throws -> StoredNote {
         guard let note = notes[id] else { throw Self.noSuchObject }
@@ -105,12 +120,14 @@ final class FakeNotes: NotesScripting {
 
     private func write(_ call: String) throws {
         writes.append(call)
+        if writeDelay > 0, call != "create" { Thread.sleep(forTimeInterval: writeDelay) }
         if let writeError { throw writeError }
     }
 
     private func setBody(_ body: String, of id: String) {
         bodyWrites += 1
         notes[id]?.body = body
+        notes[id]?.attachments = 0
         let firstLine = body.components(separatedBy: "</div>")[0]
         notes[id]?.title = firstLine.replacingOccurrences(of: "<div>", with: "")
     }
@@ -125,8 +142,11 @@ final class FakeNotes: NotesScripting {
 
     func deleteNote(id: String) throws {
         try write("delete \(id)")
-        _ = try note(id)
-        notes[id]?.folderID = Self.trashID
+        if try note(id).folderID == Self.trashID {
+            notes[id] = nil
+        } else {
+            notes[id]?.folderID = Self.trashID
+        }
     }
 
     func moveNote(id: String, toFolderName: String, account: String?) throws -> String {
@@ -157,8 +177,12 @@ final class FakeNotes: NotesScripting {
     func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
         try write("recreate in \(folderID)")
         guard folders[folderID] != nil else { throw Self.noSuchObject }
+        guard folderID != Self.trashID else {
+            throw NotesController.ControllerError.executionFailed(number: -1700, message: "Can't make a note there.")
+        }
         let id = "x-coredata://STORE-1/ICNote/p\(100 + notes.count)"
         notes[id] = StoredNote(title: title, body: bodyHTML, folderID: folderID)
+        if recreateTimesOut { throw Self.timedOut }
         return id
     }
 
@@ -168,7 +192,7 @@ final class FakeNotes: NotesScripting {
         return .init(
             title: note.title, bodyHTML: note.body, creationDate: "", modificationDate: "",
             folderName: folders[note.folderID] ?? "", accountName: "Home", shared: false,
-            folderID: note.folderID, locked: note.locked
+            folderID: note.folderID, locked: note.locked, attachmentCount: note.attachments
         )
     }
 
@@ -188,6 +212,7 @@ final class FakeNotes: NotesScripting {
     func renameFolder(id: String, newTitle: String) throws -> String { id }
     func deleteFolder(id: String) throws {}
     func createNote(title: String, bodyHTML: String, folder: String?, account: String?) throws -> String {
+        try write("create")
         let id = "x-coredata://STORE-1/ICNote/p\(100 + notes.count)"
         notes[id] = StoredNote(title: title, body: bodyHTML, folderID: TestStore.inboxID)
         return id
