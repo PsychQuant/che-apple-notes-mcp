@@ -15,7 +15,7 @@ Defines which note identifiers the tools accept and what `undo` restores after `
 
 ### Requirement: Note tools SHALL accept the ids that the read tools return
 
-The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` return SHALL be the store-form id, or the note UUID when the store does not tell its own UUID. `get_note`, `update_note`, `delete_note`, `move_note`, `prepare_share_note`, `move_notes_batch` and `delete_notes_batch` SHALL accept a store-form id, a note UUID, and an account-form id whose account owns the note with that PK, and SHALL hand the store-form id to Notes. An `x-coredata` id that is none of these SHALL be handed to Notes unchanged, because accounts outside iCloud use other stores and entity names. `get_share_metadata` SHALL accept the same forms for a note in the store. The batch tools SHALL hand each note to Notes once, however often and in whatever form it is named, because deleting a note a second time removes it permanently. An id of a folder or an account SHALL be rejected before anything is written, also when something follows its PK. Without a readable store, a UUID SHALL be rejected with the Full Disk Access message.
+The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` return SHALL be the store-form id, or the note UUID when the store does not tell its own UUID. `get_note`, `update_note`, `delete_note`, `move_note`, `prepare_share_note`, `move_notes_batch` and `delete_notes_batch` SHALL accept a store-form id, a note UUID, and an account-form id whose account owns the note with that PK, and SHALL hand the store-form id to Notes. An `x-coredata` id that is none of these SHALL be handed to Notes unchanged, because accounts outside iCloud use other stores and entity names. `get_share_metadata` SHALL accept the same forms for a note in the store. The batch tools SHALL hand each note to Notes once, however often and in whatever form it is named, because deleting a note a second time removes it permanently. Notes takes an id in any letter case, so ids that differ only in letter case SHALL count as one. An id of a folder or an account SHALL be rejected before anything is written, also when something follows its PK and in any letter case. An id that has a character outside printable ASCII SHALL be rejected the same way: no id of Notes has one, and AppleScript leaves some of them out, so that Notes would get another id than the one that was checked. Without a readable store, a UUID SHALL be rejected with the Full Disk Access message.
 
 #### Scenario: Id from a list is used for a write
 
@@ -42,6 +42,12 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 - **WHEN** `delete_notes_batch` and `move_notes_batch` are called with ids `NOTE-3` and `x-coredata://ACCT-1/ICNote/p3`
 - **THEN** each tool hands `x-coredata://STORE-1/ICNote/p3` to Notes once and reports a count of 1
 
+##### Example: letter case
+
+- **GIVEN** the test store
+- **WHEN** `delete_notes_batch` is called with ids `x-coredata://STORE-1/ICNote/p3`, `x-coredata://store-1/icnote/p3` and `x-coredata://STORE-1/ICNote/P3`
+- **THEN** it hands `x-coredata://STORE-1/ICNote/p3` to Notes once and reports a count of 1
+
 #### Scenario: Id that cannot name a note
 
 - **WHEN** a caller passes a folder id, an account id or an unknown UUID to a note tool
@@ -50,7 +56,13 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 ##### Example: rejected ids
 
 - **GIVEN** the test store
-- **WHEN** `delete_note` is called with `x-coredata://STORE-1/ICFolder/p2`, with `x-coredata://STORE-1/ICFolder/p2/`, with `x-coredata://STORE-1/ICFolder/p2?x`, with `x-coredata://STORE-1/ICAccount/p1` and with `NO-SUCH-NOTE`
+- **WHEN** `delete_note` is called with `x-coredata://STORE-1/ICFolder/p2`, with `x-coredata://STORE-1/ICFolder/p2/`, with `x-coredata://STORE-1/ICFolder/p2?x`, with `x-coredata://STORE-1/icfolder/p2`, with `x-coredata://STORE-1/ICAccount/p1` and with `NO-SUCH-NOTE`
+- **THEN** each call fails and no delete reaches Notes
+
+##### Example: characters that no id has
+
+- **GIVEN** the test store
+- **WHEN** `delete_notes_batch` is called with `x-coredata://STORE-1/ICNote/p3` and one of these: the same id with a NUL at the end, the same id with U+FEFF at the start, `x-coredata://STORE-1/ICFolder/p2` with a NUL after `ICFolder`
 - **THEN** each call fails and no delete reaches Notes
 
 #### Scenario: Note is read by its list id
@@ -78,7 +90,7 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 ---
 ### Requirement: Undo SHALL restore what the write changed
 
-After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. After `create_note`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. `create_notes_batch` SHALL count as one create for each note, so that `undo` reverts one of its notes at a time. When Notes does not tell the folder of the created note, `undo` SHALL delete nothing, return an error and keep the operation; older operations wait behind it until Notes tells the folder. A `redo` SHALL put its operation back in the undo history only when it worked, as a write is recorded only when Notes reports no error. When a `redo` ends in an error, the redo history SHALL be emptied, because its later steps build on the one that failed. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
+After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. `update_note` SHALL change only the parts that the call gives as text; null counts as not given. A call that gives neither a title nor a body SHALL be rejected, with nothing written and nothing recorded. After `create_note`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. `create_notes_batch` SHALL count as one create for each note, so that `undo` reverts one of its notes at a time. When Notes does not tell the folder of the created note, `undo` SHALL delete nothing, return an error and keep the operation; older operations wait behind it until Notes tells the folder. A `redo` SHALL put its operation back in the undo history only when it worked, as a write is recorded only when Notes reports no error. When a `redo` ends in an error or is refused, the redo history SHALL be emptied, because its later steps build on the one that did not happen. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
 
 #### Scenario: Delete is undone
 
@@ -114,6 +126,18 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 - **WHEN** `update_note` sets only title `Changed`, then `undo` is called
 - **THEN** the title is `Groceries` and the body was not written
 
+##### Example: body is null
+
+- **GIVEN** note PK 3 with title `Groceries` and body `<div>Groceries</div><div>milk</div>`
+- **WHEN** `update_note` is called with title `Changed`, `body_text` null and `body_html` null
+- **THEN** the title is `Changed` and the body was not written
+
+##### Example: nothing to change
+
+- **GIVEN** note PK 3
+- **WHEN** `update_note` is called with only the id, and with the id and a null title
+- **THEN** each call fails, Notes receives nothing, and the undo depth is 0
+
 ##### Example: long body
 
 - **GIVEN** note PK 3 with a body of 20,000 lines
@@ -145,9 +169,9 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 
 ##### Example: refused redo
 
-- **GIVEN** `create_note`, then `undo`
-- **WHEN** `redo` and `undo` are called
-- **THEN** `redo` answers `redone: false`, `undo` answers `undone: false`, and the note is still in Recently Deleted
+- **GIVEN** `create_note`, then `move_note` of that note, both undone
+- **WHEN** `redo` is called twice, then `undo`
+- **THEN** both `redo` calls answer `redone: false`, `undo` answers `undone: false`, and the note is still in Recently Deleted
 
 #### Scenario: Redo meets an error
 
@@ -319,7 +343,7 @@ When the answer of `get_note` comes from AppleScript, `folder` SHALL be the fold
 ---
 ### Requirement: AppleScript SHALL read a text as it was given to the script
 
-Every text that a tool puts into a script SHALL be one string literal that AppleScript reads as the same text, whatever characters it has and also when it has thousands of lines. Two characters are different: a line feed becomes a return, which is how AppleScript writes a line break, and a NUL is left out, because it would end the script. What Notes makes of the text afterwards is not part of this requirement.
+Every text that a tool puts into a script SHALL be one string literal that AppleScript reads as the same text, whatever characters it has and also when it has thousands of lines. Three characters are different: a line feed becomes a return, which is how AppleScript writes a line break; a NUL is left out, because it would end the script; and AppleScript drops a U+FEFF at the very start of a text. What Notes makes of the text afterwards is not part of this requirement.
 
 #### Scenario: Text is put into a script
 
@@ -339,6 +363,7 @@ Every text that a tool puts into a script SHALL be one string literal that Apple
 | `a`, tab, `b` | the same |
 | `a`, line feed, `b` | `a`, return, `b` |
 | `a`, NUL, `b` | `ab` |
+| U+FEFF, `a`, U+FEFF, `b` | `a`, U+FEFF, `b` |
 
 ##### Example: 20,000 lines
 
