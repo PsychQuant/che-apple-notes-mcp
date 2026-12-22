@@ -246,15 +246,23 @@ enum NoteScriptBuilder {
     static func getNoteFull(id: String) -> String {
         """
         tell application "Notes"
-            set n to note id \(AppleScriptEscape.quote(id))
-            set isLocked to password protected of n
-            set noteBody to ""
-            if not isLocked then set noteBody to body of n
+            try
+                set p to properties of note id \(AppleScriptEscape.quote(id))
+                set isLocked to password protected of p
+                set noteBody to ""
+                if not isLocked then set noteBody to body of p
+            on error
+                set n to note id \(AppleScriptEscape.quote(id))
+                set isLocked to password protected of n
+                set noteBody to ""
+                if not isLocked then set noteBody to body of n
+                set p to {name:name of n, creation date:creation date of n, modification date:modification date of n, shared:shared of n, container:container of n}
+            end try
             set folderName to ""
             set folderID to ""
             set accountName to ""
             try
-                set f to container of n
+                set f to properties of (container of p)
                 set folderName to name of f
                 set folderID to id of f
                 set a to container of f
@@ -263,7 +271,7 @@ enum NoteScriptBuilder {
                 end repeat
                 set accountName to name of a
             end try
-            return {name of n, noteBody, (creation date of n) as string, (modification date of n) as string, folderName, accountName, (shared of n) as string, folderID, isLocked as string}
+            return {name of p, noteBody, (creation date of p) as string, (modification date of p) as string, folderName, accountName, (shared of p) as string, folderID, isLocked as string}
         end tell
         """
     }

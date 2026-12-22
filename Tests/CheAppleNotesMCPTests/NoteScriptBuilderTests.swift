@@ -95,15 +95,27 @@ import Testing
 
     @Test func getNoteFullScriptReportsSharedFlag() {
         let s = NoteScriptBuilder.getNoteFull(id: "note-1")
-        #expect(s.contains("shared of n"))
+        #expect(s.contains("shared of p"))
     }
 
     // MARK: - Undo
 
     @Test func getNoteFullReturnsAListSoThatTabsInTheBodyAreSafe() {
         let s = NoteScriptBuilder.getNoteFull(id: "note-1")
-        #expect(s.contains("return {name of n, noteBody,"))
+        #expect(s.contains("return {name of p, noteBody,"))
         #expect(!s.contains("\t"))
+    }
+
+    /// Each property read is an Apple event of its own, and Notes can take
+    /// seconds to answer one while it is in the background.
+    @Test func getNoteFullReadsTheNoteInOneEvent() throws {
+        let s = NoteScriptBuilder.getNoteFull(id: "note-1")
+        let oneRead = try #require(s.range(of: "set p to properties of note id \"note-1\""))
+        let fallback = try #require(s.range(of: "on error"))
+        let afterFallback = try #require(s.range(of: "end try", range: fallback.upperBound..<s.endIndex))
+        #expect(oneRead.lowerBound < fallback.lowerBound)
+        #expect(!s[..<fallback.lowerBound].contains(/\bof n\b/))
+        #expect(!s[afterFallback.upperBound...].contains(/\bof n\b/))
     }
 
     @Test func moveNoteToFolderIDUsesTheID() {
