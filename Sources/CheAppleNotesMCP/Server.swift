@@ -206,7 +206,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "update_note",
-                description: "Update a note's title and/or body. Only fields provided are changed. Replacing the body removes the attachments of the note. The result says whether undo can restore the old values (undo_available) and what it may not bring back (undo_limit).",
+                description: "Update a note's title and/or body. Only fields provided are changed. Replacing the body removes the attachments of the note, and undo does not bring them back. The result says whether undo can restore the old values (undo_available) and what it may not bring back (undo_limit).",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -349,7 +349,7 @@ final class CheAppleNotesMCPServer {
             // Undo/redo
             Tool(
                 name: "undo",
-                description: "Undo the most recent create_note, update_note, delete_note, move_note or create_notes_batch of this server process. undone is false, with a reason, when Notes cannot restore the old state.",
+                description: "Undo the most recent create_note, update_note, delete_note or move_note of this server process. create_notes_batch counts as one create for each note, so undo reverts one of its notes at a time. undone is false, with a reason, when Notes cannot restore the old state.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])
@@ -358,7 +358,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "redo",
-                description: "Redo the most recently undone operation.",
+                description: "Redo the most recently undone operation. After an error there is nothing left to redo.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])
@@ -646,15 +646,13 @@ final class CheAppleNotesMCPServer {
             }
             return .update(
                 id: id, oldTitle: before.title, oldBodyHTML: before.bodyHTML,
-                newTitle: newTitle, newBodyHTML: newBodyHTML, attachments: before.attachmentCount
+                newTitle: newTitle, newBodyHTML: newBodyHTML
             )
         }
         _ = try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
 
         var result: [String: Any] = ["id": id, "updated": true]
-        if case .update(_, _, _, _, _?, let attachments) = operation {
-            result["undo_limit"] = UndoOutcome.attachmentLimit(attachments)
-        }
+        if case .update(_, _, _, _, _?) = operation { result["undo_limit"] = UndoOutcome.attachmentLimit }
         return finishWrite(operation, result: result)
     }
 
@@ -666,14 +664,13 @@ final class CheAppleNotesMCPServer {
                 throw UndoUnavailable(reason: "the note was already in Recently Deleted, so deleting it is permanent")
             }
             return .delete(
-                id: id, title: before.title, bodyHTML: before.bodyHTML, folderID: folderID,
-                attachments: before.attachmentCount
+                id: id, title: before.title, bodyHTML: before.bodyHTML, folderID: folderID
             )
         }
         try applescript.deleteNote(id: id)
 
         var result: [String: Any] = ["id": id, "deleted": true]
-        if case .delete(_, _, nil, _, _) = operation {
+        if case .delete(_, _, nil, _) = operation {
             result["undo_limit"] = "The note is locked, so its content could not be captured. undo works only while the note is in Recently Deleted."
         }
         return finishWrite(operation, result: result)
@@ -875,22 +872,30 @@ final class CheAppleNotesMCPServer {
         guard let op = undoStack.popForRedo() else {
             return jsonify(["redone": false, "reason": "stack empty"] as [String: Any])
         }
-        switch op {
-        case .create(let id):
-            // Can't recreate a deleted id — report failure
-            return jsonify(["redone": false, "reason": "create redo requires new create call", "id": id] as [String: Any])
-        case .update(let id, _, _, let newTitle, let newBodyHTML, _):
-            _ = try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
-        case .delete(let id, _, _, _, _):
-            try applescript.deleteNote(id: id)
-        case .move(let id, _, let toFolder, let account):
-            _ = try applescript.moveNote(id: id, toFolderName: toFolder, account: account)
-        case .notCaptured(_, let reason):
-            // Never undone, so it never reaches the redo stack.
-            return jsonify(["redone": false, "reason": reason] as [String: Any])
+        var result: [String: Any] = ["redone": true, "operation": op.humanDescription]
+        do {
+            switch op {
+            case .create(let id):
+                // Can't recreate a deleted id — report failure
+                return jsonify(["redone": false, "reason": "create redo requires new create call", "id": id] as [String: Any])
+            case .update(let id, _, _, let newTitle, let newBodyHTML):
+                _ = try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
+                if newBodyHTML != nil { result["undo_limit"] = UndoOutcome.attachmentLimit }
+            case .delete(let id, _, _, _):
+                try applescript.deleteNote(id: id)
+            case .move(let id, _, let toFolder, let account):
+                _ = try applescript.moveNote(id: id, toFolderName: toFolder, account: account)
+            case .notCaptured(_, let reason):
+                // Never undone, so it never reaches the redo stack.
+                return jsonify(["redone": false, "reason": reason] as [String: Any])
+            }
+        } catch {
+            undoStack.abandonRedo()
+            throw error
         }
+        undoStack.completeRedo(op)
         sqlite?.checkpoint()
-        return jsonify(["redone": true, "operation": op.humanDescription] as [String: Any])
+        return jsonify(result)
     }
 
     private func handleUndoHistory() -> String {

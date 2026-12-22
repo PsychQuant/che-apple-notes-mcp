@@ -9,7 +9,6 @@ struct NoteSnapshot {
     let folderID: String?
     /// nil when Notes does not tell.
     let isInRecentlyDeleted: Bool?
-    let attachmentCount: Int
 }
 
 /// Why an operation cannot be undone, in words for the caller.
@@ -29,12 +28,9 @@ struct UndoOutcome {
 
     static let complete = UndoOutcome()
 
-    /// Notes removes the attachments of a note when its body is replaced, and
-    /// the body that it gives does not contain them.
-    static func attachmentLimit(_ count: Int) -> String? {
-        guard count > 0 else { return nil }
-        return "The note had \(count) attachment\(count == 1 ? "" : "s") that undo may not bring back."
-    }
+    /// Said with every write of a body, whether or not the note has attachments:
+    /// the body that Notes gives does not contain them.
+    static let attachmentLimit = "A note loses its attachments when its body is replaced or the note is made again, and undo does not bring them back."
 }
 
 extension NotesScripting {
@@ -48,8 +44,7 @@ extension NotesScripting {
                 title: note.title,
                 bodyHTML: note.locked ? nil : note.bodyHTML,
                 folderID: note.folderID.isEmpty ? nil : note.folderID,
-                isInRecentlyDeleted: note.isInRecentlyDeleted,
-                attachmentCount: note.attachmentCount
+                isInRecentlyDeleted: note.isInRecentlyDeleted
             )
         } catch {
             throw UndoUnavailable(reason: "the note could not be read before the change: \(error.localizedDescription)")
@@ -65,16 +60,18 @@ extension NotesScripting {
             case .create(let id):
                 // Deleting a note that is there already removes it for good.
                 guard let isGone = try getNoteFull(id: id).isInRecentlyDeleted else {
-                    throw UndoUnavailable(reason: "Notes did not say which folder the note is in; deleting it could be permanent")
+                    throw NotesController.ControllerError.unexpectedResult(
+                        "Notes did not say which folder the note is in. Nothing was deleted, because that could be permanent. undo can be called again."
+                    )
                 }
                 if !isGone { try deleteNote(id: id) }
-            case .update(let id, let oldTitle, let oldBodyHTML, _, let newBodyHTML, let attachments):
+            case .update(let id, let oldTitle, let oldBodyHTML, _, let newBodyHTML):
                 let body = newBodyHTML == nil ? nil : oldBodyHTML
                 try restoreNote(id: id, title: oldTitle, bodyHTML: body)
-                return UndoOutcome(limit: body == nil ? nil : UndoOutcome.attachmentLimit(attachments))
-            case .delete(let id, let title, let bodyHTML, let folderID, let attachments):
+                return UndoOutcome(limit: body == nil ? nil : UndoOutcome.attachmentLimit)
+            case .delete(let id, let title, let bodyHTML, let folderID):
                 let newID = try restoreDeletedNote(id: id, title: title, bodyHTML: bodyHTML, folderID: folderID)
-                return UndoOutcome(newID: newID, limit: newID == nil ? nil : UndoOutcome.attachmentLimit(attachments))
+                return UndoOutcome(newID: newID, limit: newID == nil ? nil : UndoOutcome.attachmentLimit)
             case .move(let id, let fromFolderID, _, _):
                 _ = try moveNote(id: id, toFolderID: fromFolderID)
             case .notCaptured(_, let reason):
@@ -116,7 +113,7 @@ private extension UndoStack.Operation {
     /// The title and body from before the write, when both were captured.
     var oldContent: (title: String, bodyHTML: String)? {
         switch self {
-        case .update(_, let title, let bodyHTML?, _, _, _), .delete(_, let title, let bodyHTML?, _, _):
+        case .update(_, let title, let bodyHTML?, _, _), .delete(_, let title, let bodyHTML?, _):
             return (title, bodyHTML)
         default:
             return nil

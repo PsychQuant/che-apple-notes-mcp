@@ -36,6 +36,13 @@ final class NotesController {
 
     // MARK: - Run
 
+    private let runScript: (String) throws -> NSAppleEventDescriptor
+
+    /// - Parameter runScript: how a script is executed. Tests give their own.
+    init(runScript: @escaping (String) throws -> NSAppleEventDescriptor = NotesController.execute) {
+        self.runScript = runScript
+    }
+
     /// Run AppleScript on the main thread. The server handles tool calls on the
     /// Swift concurrency pool; an Apple event sent from there gets its reply many
     /// seconds late, or not before the timeout, although Notes answers at once.
@@ -46,10 +53,10 @@ final class NotesController {
 
     @discardableResult
     func run(_ source: String) throws -> NSAppleEventDescriptor {
-        try Self.onMainThread { try Self.execute(source) }
+        try Self.onMainThread { try runScript(source) }
     }
 
-    private static func execute(_ source: String) throws -> NSAppleEventDescriptor {
+    static func execute(_ source: String) throws -> NSAppleEventDescriptor {
         guard let script = NSAppleScript(source: source) else {
             throw ControllerError.unexpectedResult("failed to compile AppleScript")
         }
@@ -185,7 +192,6 @@ final class NotesController {
         let folderID: String
         /// `bodyHTML` is empty for a locked note.
         let locked: Bool
-        let attachmentCount: Int
         /// Whether the folder is directly in the account; nil when Notes does not tell.
         let folderIsTopLevel: Bool?
 
@@ -204,8 +210,8 @@ final class NotesController {
     /// found or the response is malformed.
     func getNoteFull(id: String) throws -> ASNoteFull {
         let parts = try runReturningList(NoteScriptBuilder.getNoteFull(id: id))
-        guard parts.count == 11 else {
-            throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 11")
+        guard parts.count == 10 else {
+            throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 10")
         }
         return ASNoteFull(
             title: parts[0],
@@ -217,8 +223,7 @@ final class NotesController {
             shared: parts[6] == "true",
             folderID: parts[7],
             locked: parts[8] == "true",
-            attachmentCount: Int(parts[9]) ?? 0,
-            folderIsTopLevel: parts[10].isEmpty ? nil : parts[10] == "true"
+            folderIsTopLevel: parts[9].isEmpty ? nil : parts[9] == "true"
         )
     }
 

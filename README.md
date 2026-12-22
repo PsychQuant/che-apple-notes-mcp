@@ -176,17 +176,18 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | Tool | Description |
 |------|-------------|
 | `undo` | Revert the most recent write (process-local stack) |
-| `redo` | Reapply an undone operation |
+| `redo` | Reapply an undone operation. After an error there is nothing left to redo |
 | `undo_history` | Show the in-memory undo history |
 
 `undo` reads the old state from Notes.app just before each write, and restores it as follows:
 
 | Write | What `undo` does |
 |-------|------------------|
-| `delete_note` | Moves the same note from Recently Deleted back to its folder, attachments included. If the note is no longer there, it makes a new note with the old title and body; `restored_as` is the new id. Attachments may be missing from the new note, and its creation date is the time of the undo. |
-| `update_note` | Writes back the old title and body, whichever the update changed. Replacing a body removes the attachments of the note, and undo may not bring them back; `undo_limit` says so. |
+| `delete_note` | Moves the same note from Recently Deleted back to its folder, attachments included. If the note is no longer there, it makes a new note with the old title and body; `restored_as` is the new id. The new note has no attachments, and its creation date is the time of the undo. |
+| `update_note` | Writes back the old title and body, whichever the update changed. Replacing a body removes the attachments of the note, and undo does not bring them back. `undo_limit` says so with every replaced body, whether or not the note had attachments. |
 | `move_note` | Moves the note back to its old folder, found by id. |
-| `create_note`, `create_notes_batch` | Moves the created note to Recently Deleted. A note that is already there stays there. |
+| `create_note` | Moves the created note to Recently Deleted. A note that is already there stays there. When Notes does not tell the folder of the note, `undo` returns an error and can be called again. |
+| `create_notes_batch` | One note for each `undo`, the last one first. |
 | `delete_notes_batch`, `move_notes_batch`, folder tools | Not covered. |
 
 `update_note`, `delete_note` and `move_note` return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note, when the deleted note was already in Recently Deleted, and always with `--cli`, where every call is a process of its own. When `undo` cannot restore the old state it returns `undone: false` and a `reason`. If the note is gone by then, `captured_title` and `captured_body_html` hold what it contained.
@@ -261,7 +262,7 @@ Available account names typically include `iCloud`, `On My Mac`, plus any config
 
 ## Testing
 
-The project ships with two test targets that run under Swift Testing (`@Test` + `#expect`). Swift 6.0 toolchain is required (Xcode 16+ ships it).
+The project ships with two test targets that run under Swift Testing (`@Test` + `#expect`). The server needs a Swift 6.0 toolchain (Xcode 16+ ships it). The unit tests need Swift 6.2, because they have function names with spaces ([SE-0451](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0451-escaped-identifiers.md)).
 
 ```bash
 make test-unit      # Pure-function unit tests — safe for CI, no macOS automation needed

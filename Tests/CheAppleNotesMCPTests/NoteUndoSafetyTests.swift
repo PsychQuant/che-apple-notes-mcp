@@ -110,16 +110,35 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(notes.notes[id]?.folderID == FakeNotes.trashID)
     }
 
-    @Test func `Undo of a create does not delete when Notes does not tell the folder`() async throws {
+    // spectra-scenario: note-undo / Create is undone / folder is not known
+    @Test func `Undo of a create waits until Notes tells the folder`() async throws {
         let server = await makeServer()
-        _ = try await call(server, "create_note", ["title": .string("New"), "body_text": .string("x")])
+        let created = try await call(server, "create_note", ["title": .string("New"), "body_text": .string("x")])
+        let id = try #require(created["id"] as? String)
         let writes = notes.writes
         notes.hidesFolder = true
 
-        let undone = try await call(server, "undo")
-        #expect(undone["undone"] as? Bool == false)
-        #expect((undone["reason"] as? String)?.contains("folder") == true)
+        await #expect(throws: NotesController.ControllerError.self) { _ = try await call(server, "undo") }
         #expect(notes.writes == writes)
+        #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 1)
+
+        notes.hidesFolder = false
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(notes.notes[id]?.folderID == FakeNotes.trashID)
+    }
+
+    // spectra-scenario: note-undo / Create is undone / notes made by create_notes_batch
+    @Test func `Undo of create_notes_batch takes one note at a time`() async throws {
+        let server = await makeServer()
+        let entry = { (title: String) in Value.object(["title": .string(title), "body_text": .string("x")]) }
+        let created = try await call(server, "create_notes_batch", ["notes": .array([entry("One"), entry("Two")])])
+        let ids = try #require(created["ids"] as? [String])
+        let inTrash = { ids.filter { notes.notes[$0]?.folderID == FakeNotes.trashID } }
+
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(inTrash() == [ids[1]])
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(inTrash() == ids)
     }
 
     @Test func `A folder inside another one is not Recently Deleted, whatever its name`() async throws {
@@ -150,6 +169,23 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(notes.notes[id]?.folderID == FakeNotes.trashID)
     }
 
+    // spectra-scenario: note-undo / Redo meets an error / redo does not answer in time
+    @Test func `A redo that fails leaves no step behind`() async throws {
+        let server = await makeServer()
+        let before = notes.notes
+        for title in ["One", "Two"] { _ = try await update(server, ["title": .string(title)]) }
+        for _ in 1...2 { _ = try await call(server, "undo") }
+
+        notes.writeError = FakeNotes.timedOut
+        await #expect(throws: NotesController.ControllerError.self) { _ = try await call(server, "redo") }
+        notes.writeError = nil
+
+        let history = try await call(server, "undo_history")
+        #expect(history["undo_depth"] as? Int == 0)
+        #expect(history["redo_depth"] as? Int == 0)
+        #expect(notes.notes == before)
+    }
+
     // MARK: - Limits of undo
 
     // spectra-scenario: note-undo / Undo could restore less than the caller expects / note is already in Recently Deleted
@@ -167,29 +203,28 @@ private struct ConcurrentClient: @unchecked Sendable {
     }
 
     // spectra-scenario: note-undo / Undo could restore less than the caller expects / attachments
-    @Test func `Undo of a body change says that attachments may be missing`() async throws {
-        notes.notes[TestStore.noteID]?.attachments = 2
+    @Test func `Every answer that replaces a body speaks of attachments`() async throws {
         let server = await makeServer()
-        #expect(try await update(server, ["title": .string("Changed")])["undo_limit"] == nil)
-        #expect(try await call(server, "undo")["undo_limit"] == nil)
+        let limit = { (answer: [String: Any]) in answer["undo_limit"] as? String }
+        #expect(limit(try await update(server, ["title": .string("Changed")])) == nil)
+        #expect(limit(try await call(server, "undo")) == nil)
+        #expect(limit(try await call(server, "redo")) == nil)
 
         let updated = try await update(server, ["body_html": .string("<div>x</div>")])
         #expect(updated["undo_available"] as? Bool == true)
-        #expect((updated["undo_limit"] as? String)?.contains("2 attachments") == true)
-        let undone = try await call(server, "undo")
-        #expect(undone["undone"] as? Bool == true)
-        #expect((undone["undo_limit"] as? String)?.contains("2 attachments") == true)
+        #expect(limit(updated)?.contains("attachments") == true)
+        #expect(limit(try await call(server, "undo")) == limit(updated))
+        #expect(limit(try await call(server, "redo")) == limit(updated))
     }
 
-    @Test func `A note that is made again says that attachments may be missing`() async throws {
-        notes.notes[TestStore.noteID]?.attachments = 1
+    @Test func `A note that is made again speaks of attachments`() async throws {
         let server = await makeServer()
         #expect(try await call(server, "delete_note", ["id": .string(TestStore.noteID)])["undo_limit"] == nil)
         notes.notes[TestStore.noteID] = nil
 
         let undone = try await call(server, "undo")
         #expect(undone["restored_as"] != nil)
-        #expect((undone["undo_limit"] as? String)?.contains("1 attachment ") == true)
+        #expect((undone["undo_limit"] as? String)?.contains("attachments") == true)
     }
 
     // spectra-scenario: note-undo / Undo could restore less than the caller expects / one process per call
@@ -255,11 +290,19 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(note["body_text"] == nil)
     }
 
+    /// The controller gets the list that the script returns, so its own reading of
+    /// the fields is tested too.
     // spectra-scenario: note-undo / Store is not readable / body with a tab
     @Test func `A body with a tab is returned as it is`() async throws {
-        notes.notes[TestStore.noteID]?.body = "<div>a\tb</div>"
-        let note = try await call(await makeServer(), "get_note", ["id": .string(TestStore.noteID)])
+        let body = "<div>a\tb</div>"
+        let fields = ["Groceries", body, "", "", "Inbox", "Home", "false", TestStore.inboxID, "false", "true"]
+        let controller = NotesController { _ in
+            try NotesController.execute("return {\(fields.map(AppleScriptEscape.quote).joined(separator: ", "))}")
+        }
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: controller)
+        let note = try await call(server, "get_note", ["id": .string(TestStore.noteID)])
         #expect(note["locked"] as? Bool == false)
-        #expect(note["body_html"] as? String == "<div>a\tb</div>")
+        #expect(note["body_html"] as? String == body)
+        #expect(note["folder"] as? String == "Inbox")
     }
 }

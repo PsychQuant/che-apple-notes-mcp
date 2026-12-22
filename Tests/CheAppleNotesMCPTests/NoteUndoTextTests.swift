@@ -68,6 +68,25 @@ private struct SeededGenerator: RandomNumberGenerator {
         text.unicodeScalars.map { $0 == "\n" ? "\r" : $0 }
     }
 
+    /// What AppleScript reads from the literal.
+    private static func read(_ text: String) throws -> [Unicode.Scalar] {
+        Array(try NotesController().runReturningString("return \(AppleScriptEscape.quote(text))").unicodeScalars)
+    }
+
+    // spectra-scenario: note-undo / Text is put into a script / characters that end or change a literal
+    @Test(arguments: [
+        ("a\"\u{301}b", "a\"\u{301}b"), ("a\\rb", "a\\rb"), ("a\tb", "a\tb"), ("a\nb", "a\rb"), ("a\0b", "ab")
+    ])
+    func `A literal is read as the text`(text: String, expected: String) throws {
+        #expect(try Self.read(text) == Array(expected.unicodeScalars))
+    }
+
+    // spectra-scenario: note-undo / Text is put into a script / 20,000 lines
+    @Test func `A literal of 20,000 lines is read as the text`() throws {
+        let text = (1...20_000).map { "line \($0)" }.joined(separator: "\n")
+        #expect(try Self.read(text) == Self.withReturns(text))
+    }
+
     /// Line breaks become `\r`, which is how AppleScript writes them; every other
     /// character has to come back, whatever the text and its length.
     @Test(arguments: [UInt64](1...40))

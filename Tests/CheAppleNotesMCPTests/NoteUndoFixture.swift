@@ -82,14 +82,13 @@ enum TestStore {
 /// on test notes: only store-form ids exist (anything else is error -1728), a
 /// deleted note stays under the same id in Recently Deleted, deleting it there
 /// removes it for good, no note can be made there, and writing the body sets the
-/// title to the first line and drops the attachments.
+/// title to the first line.
 class FakeNotes: NotesScripting {
     struct StoredNote: Equatable {
         var title: String
         var body: String
         var folderID: String
         var locked = false
-        var attachments = 0
     }
 
     static let trashID = "x-coredata://STORE-1/ICFolder/p9"
@@ -131,7 +130,6 @@ class FakeNotes: NotesScripting {
     private func setBody(_ body: String, of id: String) {
         bodyWrites += 1
         notes[id]?.body = body
-        notes[id]?.attachments = 0
         let firstLine = body.components(separatedBy: "</div>")[0]
         notes[id]?.title = firstLine.replacingOccurrences(of: "<div>", with: "")
     }
@@ -196,7 +194,7 @@ class FakeNotes: NotesScripting {
         return .init(
             title: note.title, bodyHTML: note.body, creationDate: "", modificationDate: "",
             folderName: hidesFolder ? "" : folders[note.folderID] ?? "", accountName: "Home", shared: false,
-            folderID: hidesFolder ? "" : note.folderID, locked: note.locked, attachmentCount: note.attachments,
+            folderID: hidesFolder ? "" : note.folderID, locked: note.locked,
             folderIsTopLevel: hidesFolder ? nil : note.folderID != Self.nestedID
         )
     }
@@ -211,6 +209,10 @@ class FakeNotes: NotesScripting {
 
     func prepareShareNote(id: String) throws { try write("share \(id)") }
 
+    func createNotesBatch(_ entries: [(title: String, bodyHTML: String, folder: String?, account: String?)]) throws -> [String] {
+        try entries.map { try createNote(title: $0.title, bodyHTML: $0.bodyHTML, folder: $0.folder, account: $0.account) }
+    }
+
     // Not used by the note-undo tests.
     func listFolders() throws -> [NotesController.ASFolderRow] { [] }
     func createFolder(title: String, account: String?) throws -> String { "" }
@@ -223,6 +225,5 @@ class FakeNotes: NotesScripting {
         return id
     }
     func listNotesInFolder(_ folderName: String, account: String?, limit: Int?) throws -> [NotesController.ASNoteRow] { [] }
-    func createNotesBatch(_ entries: [(title: String, bodyHTML: String, folder: String?, account: String?)]) throws -> [String] { [] }
     func prepareShareFolder(id: String) throws {}
 }

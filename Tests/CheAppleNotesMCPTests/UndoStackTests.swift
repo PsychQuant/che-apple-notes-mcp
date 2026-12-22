@@ -39,8 +39,7 @@ import Testing
         #expect(stack.redoDepth() == 1)
     }
 
-    /// A create cannot be redone, so there is nothing for undo to revert.
-    @Test func popForRedoDoesNotOfferUndoOfACreate() {
+    @Test func popForRedoDoesNotOfferUndoYet() {
         let stack = UndoStack()
         stack.record(.create(id: "abc"))
         stack.completeUndo()
@@ -50,14 +49,13 @@ import Testing
         #expect(stack.redoDepth() == 0)
     }
 
-    @Test func popForRedoMovesEntryBack() {
+    @Test func completeRedoOffersUndo() {
         let stack = UndoStack()
         stack.record(.move(id: "abc", fromFolderID: "f", toFolder: "to", toAccount: nil))
         stack.completeUndo()
 
-        let op = stack.popForRedo()
+        if let op = stack.popForRedo() { stack.completeRedo(op) }
 
-        #expect(op != nil)
         #expect(stack.undoDepth() == 1)
         #expect(stack.redoDepth() == 0)
     }
