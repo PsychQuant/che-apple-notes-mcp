@@ -33,7 +33,7 @@ enum NoteReference: Equatable {
         case .coreData(_, let name, _), .otherURL(let name?): entity = name
         case .uuid, .otherURL(nil): return false
         }
-        return entity.hasSuffix("Folder") || entity.hasSuffix("Account")
+        return entity.lowercased().hasSuffix("folder") || entity.lowercased().hasSuffix("account")
     }
 }
 
@@ -45,6 +45,11 @@ struct NoteIDResolver {
     ///   know as one of its notes is returned unchanged: accounts outside iCloud
     ///   use other stores and entity names, and only Notes can judge those.
     func resolve(_ id: String) throws -> String {
+        // AppleScript leaves some characters out, so Notes would get another id
+        // than the one that is checked here.
+        guard id.unicodeScalars.allSatisfy({ (" "..."~").contains($0) }) else {
+            throw NotesServerError.invalidArgument("the id has a character that no note id has")
+        }
         let reference = NoteReference(id)
         if reference.namesFolderOrAccount {
             throw NotesServerError.invalidArgument("\(id) is the id of a folder or an account, not of a note")

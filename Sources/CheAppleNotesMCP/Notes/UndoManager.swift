@@ -72,7 +72,7 @@ final class UndoStack {
     /// The redo worked: offer the operation to undo.
     func completeRedo(_ op: Operation) { undoStack.append(op) }
 
-    /// The redo failed: the later steps build on it.
+    /// The redo did not happen: the later steps build on it.
     func abandonRedo() { redoStack.removeAll() }
 
     func history() -> [String] {

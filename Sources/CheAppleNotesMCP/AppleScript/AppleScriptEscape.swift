@@ -15,8 +15,13 @@ enum AppleScriptEscape {
         var literal = String.UnicodeScalarView("\"".unicodeScalars)
         for scalar in s.unicodeScalars {
             switch scalar {
-            case "\n": literal.append(contentsOf: "\\r".unicodeScalars)
-            case "\\", "\"": literal.append(contentsOf: ["\\", scalar])
+            // One scalar at a time: `append(contentsOf:)` copies the whole text.
+            case "\n":
+                literal.append("\\")
+                literal.append("r")
+            case "\\", "\"":
+                literal.append("\\")
+                literal.append(scalar)
             case "\0": continue  // would end the source
             default: literal.append(scalar)
             }

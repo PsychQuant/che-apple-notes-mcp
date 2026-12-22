@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `list_notes`, `get_note` and `search_notes` return the id that Notes.app uses (the store UUID, not the account identifier), so an id from a read tool works in the write tools, and `get_note` finds a note by that id in SQLite. (#10)
 - AppleScript runs on the main thread. From another thread, Notes.app's answer could arrive many seconds late, or not before the timeout. (#10)
 - Tools that change notes, and `undo` and `redo`, run one at a time. Calls that overlapped could mix up the undo history. (#10)
-- `delete_notes_batch` and `move_notes_batch` take each note once. A note that was named twice was deleted twice, and the second time permanently. (#10)
-- `undo` of `create_note` no longer deletes a note that is already in Recently Deleted, which would remove it permanently, and a `redo` that is refused or ends in an error leaves nothing to undo. (#10)
+- `delete_notes_batch` and `move_notes_batch` take each note once, also when its ids differ in letter case. A note that was named twice was deleted twice, and the second time permanently. (#10)
+- `update_note` with a null body no longer empties the note. (#10)
+- `undo` of `create_note` no longer deletes a note that is already in Recently Deleted, which would remove it permanently, and a `redo` that is refused or ends in an error leaves nothing to undo or to redo. (#10)
 - Long texts can be written: a body of about 4,500 lines or more made AppleScript stop with "Stack overflow". (#10)
 - A quotation mark followed by a combining mark is escaped. It ended the text early, and the rest was read as AppleScript. (#10)
 
@@ -26,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_note` without Full Disk Access returns `locked` and leaves out the body of a locked note. `account` is the account, also for a note in a folder inside a folder, and a body can contain a tab.
 - `get_share_metadata` also takes the `id` of a note.
 - `undo` returns `undone: false` with a `reason` when the old state cannot be restored. An error that can pass, such as a timeout or a created note whose folder Notes does not tell, keeps the operation so that `undo` can be tried again. When the note is gone, the answer has its old title and body.
-- Note tools also accept the note's `uuid`, and reject folder and account ids.
+- Note tools also accept the note's `uuid`, and reject folder and account ids and ids with a character outside printable ASCII.
+- `update_note` without a title and a body is an error. It answered `updated: true` and changed nothing.
 
 ## [0.2.0] - 2026-04-22
 

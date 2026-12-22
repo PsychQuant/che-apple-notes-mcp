@@ -75,10 +75,17 @@ private struct SeededGenerator: RandomNumberGenerator {
 
     // spectra-scenario: note-undo / Text is put into a script / characters that end or change a literal
     @Test(arguments: [
-        ("a\"\u{301}b", "a\"\u{301}b"), ("a\\rb", "a\\rb"), ("a\tb", "a\tb"), ("a\nb", "a\rb"), ("a\0b", "ab")
+        ("a\"\u{301}b", "a\"\u{301}b"), ("a\\rb", "a\\rb"), ("a\tb", "a\tb"), ("a\nb", "a\rb"), ("a\0b", "ab"),
+        ("\u{FEFF}a\u{FEFF}b", "a\u{FEFF}b")
     ])
     func `A literal is read as the text`(text: String, expected: String) throws {
         #expect(try Self.read(text) == Array(expected.unicodeScalars))
+    }
+
+    /// A copy of the whole text for each quotation mark would take minutes.
+    @Test(.timeLimit(.minutes(1))) func `Escaping takes time in proportion to the length`() {
+        let literal = AppleScriptEscape.quote(String(repeating: "\"", count: 4_000_000))
+        #expect(literal.utf8.count == 8_000_002)
     }
 
     // spectra-scenario: note-undo / Text is put into a script / 20,000 lines

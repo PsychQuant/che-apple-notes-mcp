@@ -176,7 +176,7 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | Tool | Description |
 |------|-------------|
 | `undo` | Revert the most recent write (process-local stack) |
-| `redo` | Reapply an undone operation. After an error there is nothing left to redo |
+| `redo` | Reapply an undone operation. After an error, or a redo that is refused, there is nothing left to redo |
 | `undo_history` | Show the in-memory undo history |
 
 `undo` reads the old state from Notes.app just before each write, and restores it as follows:
@@ -184,7 +184,7 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | Write | What `undo` does |
 |-------|------------------|
 | `delete_note` | Moves the same note from Recently Deleted back to its folder, attachments included. If the note is no longer there, it makes a new note with the old title and body; `restored_as` is the new id. The new note has no attachments, and its creation date is the time of the undo. |
-| `update_note` | Writes back the old title and body, whichever the update changed. Replacing a body removes the attachments of the note, and undo does not bring them back. `undo_limit` says so with every replaced body, whether or not the note had attachments. |
+| `update_note` | Writes back the old title and body, whichever the update changed, also over an edit that was made after the update. Replacing a body removes the attachments of the note, and undo does not bring them back. `undo_limit` says so with every replaced body, whether or not the note had attachments. |
 | `move_note` | Moves the note back to its old folder, found by id. |
 | `create_note` | Moves the created note to Recently Deleted. A note that is already there stays there. When Notes does not tell the folder of the note, `undo` returns an error and can be called again. |
 | `create_notes_batch` | One note for each `undo`, the last one first. |
@@ -255,14 +255,14 @@ Available account names typically include `iCloud`, `On My Mac`, plus any config
 - **Locked notes**: metadata only; body is AES-encrypted and cannot be decoded programmatically.
 - **Pin/unpin writes**: AppleScript doesn't expose the `pinned` attribute for writes (read OK).
 - **Attachments**: read-only metadata; no upload/replace.
-- **Body HTML from SQLite**: an approximation (longest-UTF-8-string scan) without formatting, lists or images. With Full Disk Access, `get_note` always answers from SQLite, also for an id from `create_note`, so writing its `body_html` back with `update_note` removes the formatting.
+- **Body HTML from SQLite**: an approximation (longest-UTF-8-string scan) without formatting, lists or images. With Full Disk Access, `get_note` answers from SQLite as soon as the note is in the store, also for an id from `create_note`, so writing its `body_html` back with `update_note` removes the formatting.
 - **1 MB body cap** per note.
 - **CloudKit share creation / invitation / revocation**: explicitly NOT implemented — Notes.app's CKContainer is private. Use `prepare_share_note` / `prepare_share_folder` to open the native Share sheet; the user completes invitations manually.
 - Tested on **macOS 13/14/15**; protobuf schema may drift on future macOS.
 
 ## Testing
 
-The project ships with two test targets that run under Swift Testing (`@Test` + `#expect`). The server needs a Swift 6.0 toolchain (Xcode 16+ ships it). The unit tests need Swift 6.2, because they have function names with spaces ([SE-0451](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0451-escaped-identifiers.md)).
+The project ships with two test targets that run under Swift Testing (`@Test` + `#expect`). The server needs a Swift 6.0 toolchain (Xcode 16+ ships it). Both test targets need Swift 6.2, because the unit tests have function names with spaces ([SE-0451](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0451-escaped-identifiers.md)) and `swift test` builds both targets every time.
 
 ```bash
 make test-unit      # Pure-function unit tests — safe for CI, no macOS automation needed

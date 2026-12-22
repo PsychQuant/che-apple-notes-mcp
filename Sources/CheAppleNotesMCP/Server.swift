@@ -349,7 +349,7 @@ final class CheAppleNotesMCPServer {
             // Undo/redo
             Tool(
                 name: "undo",
-                description: "Undo the most recent create_note, update_note, delete_note or move_note of this server process. create_notes_batch counts as one create for each note, so undo reverts one of its notes at a time. undone is false, with a reason, when Notes cannot restore the old state.",
+                description: "Undo the most recent create_note, update_note, delete_note or move_note of this server process. create_notes_batch counts as one create for each note, so undo reverts one of its notes at a time. Undo of update_note writes the old title and body over any later edit of them. undone is false, with a reason, when Notes cannot restore the old state.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])
@@ -358,7 +358,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "redo",
-                description: "Redo the most recently undone operation. After an error there is nothing left to redo.",
+                description: "Redo the most recently undone operation. After an error, or a redo that is refused, there is nothing left to redo.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])
@@ -631,13 +631,15 @@ final class CheAppleNotesMCPServer {
     private func handleUpdateNote(_ args: [String: Value]) throws -> String {
         let id = try requireNoteID(args)
         let newTitle = args["title"]?.stringValue
+        let bodyText = args["body_text"]?.stringValue
+        let bodyHTML = args["body_html"]?.stringValue
 
         var newBodyHTML: String? = nil
-        if args["body_text"] != nil || args["body_html"] != nil {
-            newBodyHTML = try BodyFormatter.resolve(
-                bodyText: args["body_text"]?.stringValue,
-                bodyHTML: args["body_html"]?.stringValue
-            )
+        if bodyText != nil || bodyHTML != nil {
+            newBodyHTML = try BodyFormatter.resolve(bodyText: bodyText, bodyHTML: bodyHTML)
+        }
+        guard newTitle != nil || newBodyHTML != nil else {
+            throw NotesServerError.invalidArgument("update_note needs a title, body_text or body_html")
         }
 
         let operation = undoable("updated note \(id)", id: id) { before in
@@ -877,6 +879,7 @@ final class CheAppleNotesMCPServer {
             switch op {
             case .create(let id):
                 // Can't recreate a deleted id — report failure
+                undoStack.abandonRedo()
                 return jsonify(["redone": false, "reason": "create redo requires new create call", "id": id] as [String: Any])
             case .update(let id, _, _, let newTitle, let newBodyHTML):
                 _ = try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
@@ -969,11 +972,11 @@ final class CheAppleNotesMCPServer {
     }
 
     /// Each note once, in the order given. Two forms of one id are one note, and
-    /// deleting a note twice removes it for good.
+    /// deleting a note twice removes it for good. Notes ignores letter case.
     private func resolveNoteIDs(_ values: [Value]) throws -> [String] {
         let resolver = NoteIDResolver(store: sqlite)
         var seen: Set<String> = []
-        return try values.compactMap { $0.stringValue }.map(resolver.resolve).filter { seen.insert($0).inserted }
+        return try values.compactMap { $0.stringValue }.map(resolver.resolve).filter { seen.insert($0.lowercased()).inserted }
     }
 
     private func jsonify(_ obj: Any) -> String {

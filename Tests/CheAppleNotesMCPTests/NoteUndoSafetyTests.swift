@@ -162,8 +162,11 @@ private struct ConcurrentClient: @unchecked Sendable {
         let server = await makeServer()
         let created = try await call(server, "create_note", ["title": .string("New"), "body_text": .string("x")])
         let id = try #require(created["id"] as? String)
+        _ = try await call(server, "move_note", ["id": .string(id), "folder": .string("Archive")])
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
         #expect(try await call(server, "undo")["undone"] as? Bool == true)
 
+        #expect(try await call(server, "redo")["redone"] as? Bool == false)
         #expect(try await call(server, "redo")["redone"] as? Bool == false)
         #expect(try await call(server, "undo")["undone"] as? Bool == false)
         #expect(notes.notes[id]?.folderID == FakeNotes.trashID)

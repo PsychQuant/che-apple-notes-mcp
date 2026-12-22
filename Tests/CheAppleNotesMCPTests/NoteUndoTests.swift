@@ -71,6 +71,30 @@ import Testing
         #expect(notes.notes[id]?.folderID == FakeNotes.trashID)
     }
 
+    // spectra-scenario: note-undo / Id from a list is used for a write / letter case
+    @Test func `Ids that differ only in letter case are one note`() async throws {
+        let ids = [TestStore.noteID, "x-coredata://store-1/icnote/p3", "x-coredata://STORE-1/ICNote/P3"]
+        let server = try await makeServer()
+        let deleted = try await call(server, "delete_notes_batch", ["ids": .array(ids.map { .string($0) })])
+        #expect(notes.writes == ["delete \(TestStore.noteID)"])
+        #expect(deleted["deleted_count"] as? Int == 1)
+    }
+
+    // spectra-scenario: note-undo / Id that cannot name a note / characters that no id has
+    @Test(arguments: [
+        "x-coredata://STORE-1/ICNote/p3\0", "\u{FEFF}x-coredata://STORE-1/ICNote/p3", "x-coredata://STORE-1/ICFolder\0/p2"
+    ])
+    func `An id with a character that no id has is rejected`(id: String) async throws {
+        let server = try await makeServer()
+        let error = await #expect(throws: NotesServerError.self) {
+            try await server.executeToolCall(
+                name: "delete_notes_batch", arguments: ["ids": .array([.string(TestStore.noteID), .string(id)])]
+            )
+        }
+        #expect("\(try #require(error))".contains("character"))
+        #expect(notes.writes.isEmpty)
+    }
+
     /// `apple-notes-sharing-workflow` asks for the id that was given.
     @Test func `Sharing translates the id and answers with the given one`() async throws {
         let answer = try await call(try await makeServer(), "prepare_share_note", ["id": .string("NOTE-3")])
@@ -81,6 +105,7 @@ import Testing
     // spectra-scenario: note-undo / Id that cannot name a note / rejected ids
     @Test(arguments: [
         "x-coredata://STORE-1/ICFolder/p2", "x-coredata://STORE-1/ICFolder/p2/", "x-coredata://STORE-1/ICFolder/p2?x",
+        "x-coredata://STORE-1/icfolder/p2",
         "x-coredata://STORE-1/ICAccount/p1", "NO-SUCH-NOTE"
     ])
     func `Ids that cannot name a note are rejected`(id: String) async throws {
@@ -175,6 +200,34 @@ import Testing
         _ = try await call(server, "undo")
         #expect(notes.notes[TestStore.noteID]?.title == "Groceries")
         #expect(notes.bodyWrites == 0)
+    }
+
+    // spectra-scenario: note-undo / Update is undone / body is null
+    @Test func `A null body is not written`() async throws {
+        _ = try await call(try await makeServer(), "update_note", [
+            "id": .string(TestStore.noteID), "title": .string("Changed"), "body_text": .null, "body_html": .null
+        ])
+        #expect(notes.notes[TestStore.noteID]?.title == "Changed")
+        #expect(notes.bodyWrites == 0)
+    }
+
+    @Test func `A null in the input of --cli is not text`() throws {
+        let input = try CLIRunner.parseJSONInputToValues(#"{"tool": "update_note", "arguments": {"body_text": null}}"#)
+        let text: String? = try #require(input.arguments["body_text"]).stringValue
+        #expect(text == nil)
+    }
+
+    // spectra-scenario: note-undo / Update is undone / nothing to change
+    @Test(arguments: [[:], ["title": Value.null]])
+    func `An update that gives nothing is rejected`(arguments: [String: Value]) async throws {
+        let server = try await makeServer()
+        await #expect(throws: NotesServerError.self) {
+            try await server.executeToolCall(
+                name: "update_note", arguments: arguments.merging(["id": .string(TestStore.noteID)]) { $1 }
+            )
+        }
+        #expect(notes.writes.isEmpty)
+        #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 0)
     }
 
     @Test func `A title that differs from the first line is restored after a body change`() async throws {

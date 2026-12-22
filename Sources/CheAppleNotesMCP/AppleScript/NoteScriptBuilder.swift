@@ -68,8 +68,6 @@ enum NoteScriptBuilder {
     // MARK: - Notes (write)
 
     static func createNote(title: String, bodyHTML: String, folderName: String?, account: String?) -> String {
-        var props = "{name:\(AppleScriptEscape.quote(title)), body:\(AppleScriptEscape.quote(bodyHTML))}"
-        _ = props  // silence unused-var if target changes
         let target: String
         switch (folderName, account) {
         case (let f?, let a?):
