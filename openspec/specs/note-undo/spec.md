@@ -78,7 +78,7 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 ---
 ### Requirement: Undo SHALL restore what the write changed
 
-After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. The length of the body SHALL NOT matter. After `create_note` and `create_notes_batch`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. A `redo` that is refused SHALL NOT put its operation back in the undo history. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
+After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. After `create_note`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. `create_notes_batch` SHALL count as one create for each note, so that `undo` reverts one of its notes at a time. When Notes does not tell the folder of the created note, `undo` SHALL delete nothing, return an error and keep the operation; older operations wait behind it until Notes tells the folder. A `redo` SHALL put its operation back in the undo history only when it worked, as a write is recorded only when Notes reports no error. When a `redo` ends in an error, the redo history SHALL be emptied, because its later steps build on the one that failed. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
 
 #### Scenario: Delete is undone
 
@@ -131,11 +131,34 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 - **WHEN** `undo` is called
 - **THEN** the answer is `undone: true`, Notes receives no delete, and the note is still in Recently Deleted
 
+##### Example: folder is not known
+
+- **GIVEN** `create_note`, and a Notes that does not tell the folder of the note
+- **WHEN** `undo` is called, and again after Notes tells the folder
+- **THEN** the first call returns an error, Notes receives no delete and the undo depth is 1, and the second call moves the note to Recently Deleted
+
+##### Example: notes made by create_notes_batch
+
+- **GIVEN** `create_notes_batch` with the titles `One` and `Two`
+- **WHEN** `undo` is called twice
+- **THEN** the first call moves only `Two` to Recently Deleted, and the second moves `One` there
+
 ##### Example: refused redo
 
 - **GIVEN** `create_note`, then `undo`
 - **WHEN** `redo` and `undo` are called
 - **THEN** `redo` answers `redone: false`, `undo` answers `undone: false`, and the note is still in Recently Deleted
+
+#### Scenario: Redo meets an error
+
+- **WHEN** Notes answers a `redo` with an error
+- **THEN** the caller gets the error, and the history has no step for it
+
+##### Example: redo does not answer in time
+
+- **GIVEN** two `update_note` calls that set the titles `One` and `Two`, both undone
+- **WHEN** Notes answers `redo` with AppleScript error -1712
+- **THEN** the call returns the error, and the undo depth and the redo depth are 0
 
 #### Scenario: Move is undone
 
@@ -151,7 +174,7 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 ---
 ### Requirement: Tools SHALL say when undo cannot restore
 
-The earlier state SHALL be read from Notes and not from the SQLite store, which can lag behind a write. `delete_note`, `update_note` and `move_note` SHALL include `undo_available` in their result. When the earlier state could not be captured, `undo_available` SHALL be `false` with the reason in `undo_unavailable_reason`, and the write SHALL still be carried out. `undo` of such an operation SHALL answer `undone: false` with the reason, change nothing in Notes, and remove the operation from the undo history so that the next `undo` reaches the one before it. When the folder of a deleted note was captured and its content was not, as for a locked note, the result of `delete_note` SHALL say so in `undo_limit`. Deleting a note that is already in Recently Deleted is permanent, so its result SHALL have `undo_available: false`. When the note had attachments, `undo_limit` SHALL say that they may not come back: in the result of an `update_note` that replaces the body, and in the answer of an `undo` that writes a body. With `--cli` every call is a process of its own, so `undo_available` SHALL be `false` there.
+The earlier state SHALL be read from Notes and not from the SQLite store, which can lag behind a write. `delete_note`, `update_note` and `move_note` SHALL include `undo_available` in their result. When the earlier state could not be captured, `undo_available` SHALL be `false` with the reason in `undo_unavailable_reason`, and the write SHALL still be carried out. `undo` of such an operation SHALL answer `undone: false` with the reason, change nothing in Notes, and remove the operation from the undo history so that the next `undo` reaches the one before it. When the folder of a deleted note was captured and its content was not, as for a locked note, the result of `delete_note` SHALL say so in `undo_limit`. Deleting a note that is already in Recently Deleted is permanent, so its result SHALL have `undo_available: false`. A note loses its attachments when its body is replaced, and the body that Notes gives does not contain them. `undo_limit` SHALL say so whether or not the note has any: in the results of an `update_note` with undo available and of a `redo` that replace the body, and in the answer of an `undo` that writes a body or makes the note again. With `--cli` every call is a process of its own, so `undo_available` SHALL be `false` there.
 
 #### Scenario: Earlier state is not captured
 
@@ -194,9 +217,9 @@ The earlier state SHALL be read from Notes and not from the SQLite store, which 
 
 ##### Example: attachments
 
-- **GIVEN** note PK 3 has 2 attachments
-- **WHEN** `update_note` sets the body, then `undo` is called
-- **THEN** both answers have an `undo_limit` that names 2 attachments, and an `update_note` that sets only the title has none
+- **GIVEN** note PK 3
+- **WHEN** `update_note` sets the body, then `undo` and `redo` are called
+- **THEN** all three answers have an `undo_limit` that names attachments, and none has it when `update_note` sets only the title
 
 ##### Example: one process per call
 
@@ -292,3 +315,33 @@ When the answer of `get_note` comes from AppleScript, `folder` SHALL be the fold
 - **GIVEN** no readable store, and note PK 3 with a tab in its body
 - **WHEN** `get_note` is called with `x-coredata://STORE-1/ICNote/p3`
 - **THEN** the answer has `locked: false` and the body with its tab
+
+---
+### Requirement: AppleScript SHALL read a text as it was given to the script
+
+Every text that a tool puts into a script SHALL be one string literal that AppleScript reads as the same text, whatever characters it has and also when it has thousands of lines. Two characters are different: a line feed becomes a return, which is how AppleScript writes a line break, and a NUL is left out, because it would end the script. What Notes makes of the text afterwards is not part of this requirement.
+
+#### Scenario: Text is put into a script
+
+- **WHEN** a tool puts a text into a script
+- **THEN** AppleScript reads that text, and no part of it as script
+
+##### Example: characters that end or change a literal
+
+- **GIVEN** a script that returns the literal of the input
+- **WHEN** it runs
+- **THEN** it returns the output
+
+| Input | Output |
+| ----- | ------ |
+| `a`, quotation mark, U+0301, `b` | the same |
+| `a`, backslash, `rb` | the same |
+| `a`, tab, `b` | the same |
+| `a`, line feed, `b` | `a`, return, `b` |
+| `a`, NUL, `b` | `ab` |
+
+##### Example: 20,000 lines
+
+- **GIVEN** a text of 20,000 lines
+- **WHEN** a script that returns its literal runs
+- **THEN** it returns all 20,000 lines
