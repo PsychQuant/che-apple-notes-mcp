@@ -30,8 +30,20 @@ final class NotesController {
 
     // MARK: - Run
 
+    /// Run AppleScript on the main thread. The server handles tool calls on the
+    /// Swift concurrency pool; an Apple event sent from there gets its reply many
+    /// seconds late, or not before the timeout, although Notes answers at once.
+    static func onMainThread<T>(_ work: () throws -> T) rethrows -> T {
+        if Thread.isMainThread { return try work() }
+        return try DispatchQueue.main.sync(execute: work)
+    }
+
     @discardableResult
     func run(_ source: String) throws -> NSAppleEventDescriptor {
+        try Self.onMainThread { try Self.execute(source) }
+    }
+
+    private static func execute(_ source: String) throws -> NSAppleEventDescriptor {
         guard let script = NSAppleScript(source: source) else {
             throw ControllerError.unexpectedResult("failed to compile AppleScript")
         }

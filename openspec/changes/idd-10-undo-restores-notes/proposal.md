@@ -14,6 +14,7 @@
 - 讀出 store UUID，`appleScriptID` 用它當 host；所有收備忘錄 id 的工具先經過同一個解析步驟，再交給 Notes 或 SQLite。這移除上面兩個原因。
 - 寫入前向 Notes 擷取舊狀態，不用 SQLite：它可能落後剛做完的寫入。資料夾記它的 id。
 - 刪除的 undo 把原本的備忘錄從「最近刪除」搬回原資料夾，id 不變。備忘錄已經不在時，才用擷取的內文重建一份。
+- AppleScript 在主執行緒執行，擷取只用一次讀取拿備忘錄的屬性。server 在 Swift concurrency 的執行緒池處理呼叫，從那裡送出的 Apple event 要等很多秒才收到回覆；寫入前多了一次擷取，不改的話刪除一則備忘錄可能等上幾分鐘。
 - 擷取不到時，寫入工具在結果說明，`undo` 回 `undone: false` 與原因。
 
 ## Non-Goals
@@ -33,5 +34,5 @@
 - Affected specs: note-undo
 - Affected code:
   - Modified: Sources/CheAppleNotesMCP/NotesSQLite/NoteEntity.swift, Sources/CheAppleNotesMCP/NotesSQLite/NotesStoreReader.swift, Sources/CheAppleNotesMCP/NotesSQLite/SQLQueries.swift, Sources/CheAppleNotesMCP/Notes/UndoManager.swift, Sources/CheAppleNotesMCP/Server.swift, Sources/CheAppleNotesMCP/AppleScript/NotesController.swift, Sources/CheAppleNotesMCP/AppleScript/NoteScriptBuilder.swift, README.md, CHANGELOG.md
-  - New: Sources/CheAppleNotesMCP/Notes/NoteReference.swift, Sources/CheAppleNotesMCP/Notes/NoteSnapshot.swift, Sources/CheAppleNotesMCP/AppleScript/NotesScripting.swift, Tests/CheAppleNotesMCPTests/NoteUndoTests.swift, Tests/CheAppleNotesMCPTests/NoteUndoFixture.swift
+  - New: Sources/CheAppleNotesMCP/Notes/NoteReference.swift, Sources/CheAppleNotesMCP/Notes/NoteSnapshot.swift, Sources/CheAppleNotesMCP/AppleScript/NotesScripting.swift, Tests/CheAppleNotesMCPTests/NoteUndoTests.swift, Tests/CheAppleNotesMCPTests/NoteUndoFixture.swift, Tests/CheAppleNotesMCPTests/NotesControllerTests.swift
   - Removed: (none)

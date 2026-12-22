@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `undo` after `delete_note`, `update_note` or `move_note` now restores the note. Before, it could report `undone: true` and change nothing, or lose the body, because the id that `list_notes` returns could not be looked up when the old state was read. (#10)
 - `list_notes`, `get_note` and `search_notes` return the id that Notes.app uses (the store UUID, not the account identifier), so an id from a read tool works in the write tools, and `get_note` finds a note by that id in SQLite. (#10)
+- AppleScript runs on the main thread. From another thread, Notes.app's answer could arrive many seconds late, or not before the timeout. (#10)
 
 ### Changed
 
