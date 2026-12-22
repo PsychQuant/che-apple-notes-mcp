@@ -15,7 +15,7 @@ Defines which note identifiers the tools accept and what `undo` restores after `
 
 ### Requirement: Note tools SHALL accept the ids that the read tools return
 
-The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` return SHALL be the store-form id. `get_note`, `update_note`, `delete_note`, `move_note`, `prepare_share_note`, `move_notes_batch` and `delete_notes_batch` SHALL accept a store-form id, a note UUID, and an account-form id whose account owns the note with that PK, and SHALL hand the store-form id to Notes. An `x-coredata` id that is none of these SHALL be handed to Notes unchanged, because accounts outside iCloud use other stores and entity names. An id of a folder or an account SHALL be rejected before anything is written. Without a readable store, a UUID SHALL be rejected with the Full Disk Access message.
+The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` return SHALL be the store-form id, or the note UUID when the store does not tell its own UUID. `get_note`, `update_note`, `delete_note`, `move_note`, `prepare_share_note`, `move_notes_batch` and `delete_notes_batch` SHALL accept a store-form id, a note UUID, and an account-form id whose account owns the note with that PK, and SHALL hand the store-form id to Notes. An `x-coredata` id that is none of these SHALL be handed to Notes unchanged, because accounts outside iCloud use other stores and entity names. `get_share_metadata` SHALL accept the same forms for a note in the store. The batch tools SHALL hand each note to Notes once, however often and in whatever form it is named, because deleting a note a second time removes it permanently. An id of a folder or an account SHALL be rejected before anything is written, also when something follows its PK. Without a readable store, a UUID SHALL be rejected with the Full Disk Access message.
 
 #### Scenario: Id from a list is used for a write
 
@@ -40,7 +40,7 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 
 - **GIVEN** the test store
 - **WHEN** `delete_notes_batch` and `move_notes_batch` are called with ids `NOTE-3` and `x-coredata://ACCT-1/ICNote/p3`
-- **THEN** Notes receives `x-coredata://STORE-1/ICNote/p3` for both
+- **THEN** each tool hands `x-coredata://STORE-1/ICNote/p3` to Notes once and reports a count of 1
 
 #### Scenario: Id that cannot name a note
 
@@ -50,7 +50,7 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 ##### Example: rejected ids
 
 - **GIVEN** the test store
-- **WHEN** `delete_note` is called with `x-coredata://STORE-1/ICFolder/p2`, with `x-coredata://STORE-1/ICAccount/p1` and with `NO-SUCH-NOTE`
+- **WHEN** `delete_note` is called with `x-coredata://STORE-1/ICFolder/p2`, with `x-coredata://STORE-1/ICFolder/p2/`, with `x-coredata://STORE-1/ICFolder/p2?x`, with `x-coredata://STORE-1/ICAccount/p1` and with `NO-SUCH-NOTE`
 - **THEN** each call fails and no delete reaches Notes
 
 #### Scenario: Note is read by its list id
@@ -64,10 +64,21 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 - **WHEN** `get_note` is called with the `id` in the `list_notes` output
 - **THEN** the answer has `uuid` equal to `NOTE-3` and no `source` field
 
+#### Scenario: Share metadata is read by a list id
+
+- **WHEN** a caller passes the `id` of a `list_notes` entry to `get_share_metadata`
+- **THEN** the answer is that of the note's UUID
+
+##### Example: share metadata by list id
+
+- **GIVEN** the test store with an invitation for `NOTE-3`
+- **WHEN** `get_share_metadata` is called with the `id` in the `list_notes` output and with `x-coredata://OTHER/ICNote/p3`
+- **THEN** the first answer has `isShared: true` and the second call fails
+
 ---
 ### Requirement: Undo SHALL restore what the write changed
 
-After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
+After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. The length of the body SHALL NOT matter. After `create_note` and `create_notes_batch`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. A `redo` that is refused SHALL NOT put its operation back in the undo history. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
 
 #### Scenario: Delete is undone
 
@@ -103,6 +114,29 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 - **WHEN** `update_note` sets only title `Changed`, then `undo` is called
 - **THEN** the title is `Groceries` and the body was not written
 
+##### Example: long body
+
+- **GIVEN** note PK 3 with a body of 20,000 lines
+- **WHEN** `update_note` sets body `<div>other</div>`, then `undo` is called
+- **THEN** the script that writes the body back runs without an error and carries all 20,000 lines
+
+#### Scenario: Create is undone
+
+- **WHEN** a note is created and `undo` is called
+- **THEN** the note is in Recently Deleted, wherever it was before
+
+##### Example: created note is already in Recently Deleted
+
+- **GIVEN** a note made by `create_note` that was moved to Recently Deleted afterwards
+- **WHEN** `undo` is called
+- **THEN** the answer is `undone: true`, Notes receives no delete, and the note is still in Recently Deleted
+
+##### Example: refused redo
+
+- **GIVEN** `create_note`, then `undo`
+- **WHEN** `redo` and `undo` are called
+- **THEN** `redo` answers `redone: false`, `undo` answers `undone: false`, and the note is still in Recently Deleted
+
 #### Scenario: Move is undone
 
 - **WHEN** a note is moved and `undo` is called
@@ -117,7 +151,7 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 ---
 ### Requirement: Tools SHALL say when undo cannot restore
 
-The earlier state SHALL be read from Notes and not from the SQLite store, which can lag behind a write. `delete_note`, `update_note` and `move_note` SHALL include `undo_available` in their result. When the earlier state could not be captured, `undo_available` SHALL be `false` with the reason in `undo_unavailable_reason`, and the write SHALL still be carried out. `undo` of such an operation SHALL answer `undone: false` with the reason, change nothing in Notes, and remove the operation from the undo history so that the next `undo` reaches the one before it. When the folder of a deleted note was captured and its content was not, as for a locked note, the result of `delete_note` SHALL say so in `undo_limit`.
+The earlier state SHALL be read from Notes and not from the SQLite store, which can lag behind a write. `delete_note`, `update_note` and `move_note` SHALL include `undo_available` in their result. When the earlier state could not be captured, `undo_available` SHALL be `false` with the reason in `undo_unavailable_reason`, and the write SHALL still be carried out. `undo` of such an operation SHALL answer `undone: false` with the reason, change nothing in Notes, and remove the operation from the undo history so that the next `undo` reaches the one before it. When the folder of a deleted note was captured and its content was not, as for a locked note, the result of `delete_note` SHALL say so in `undo_limit`. Deleting a note that is already in Recently Deleted is permanent, so its result SHALL have `undo_available: false`. When the note had attachments, `undo_limit` SHALL say that they may not come back: in the result of an `update_note` that replaces the body, and in the answer of an `undo` that writes a body. With `--cli` every call is a process of its own, so `undo_available` SHALL be `false` there.
 
 #### Scenario: Earlier state is not captured
 
@@ -147,10 +181,33 @@ The earlier state SHALL be read from Notes and not from the SQLite store, which 
 - **WHEN** `delete_note` is called
 - **THEN** the result has `undo_available: true` and an `undo_limit` text, and `undo` moves the note back
 
+#### Scenario: Undo could restore less than the caller expects
+
+- **WHEN** a write cannot be reverted in full
+- **THEN** its result says so
+
+##### Example: note is already in Recently Deleted
+
+- **GIVEN** note PK 3 is in Recently Deleted
+- **WHEN** `delete_note` is called, then `undo`
+- **THEN** the result has `undo_available: false` with a reason, `undo` answers `undone: false`, and no note was made
+
+##### Example: attachments
+
+- **GIVEN** note PK 3 has 2 attachments
+- **WHEN** `update_note` sets the body, then `undo` is called
+- **THEN** both answers have an `undo_limit` that names 2 attachments, and an `update_note` that sets only the title has none
+
+##### Example: one process per call
+
+- **GIVEN** a server that keeps no undo history, as with `--cli`
+- **WHEN** `update_note` is called
+- **THEN** the note is updated and the result has `undo_available: false` with a reason
+
 ---
 ### Requirement: A failed undo SHALL NOT be reported or recorded as done
 
-When Notes answers an undo with an error, the tool SHALL NOT answer `undone: true`. When the error says that the note or its folder does not exist, `undo` SHALL answer `undone: false` with the reason and remove the operation from the undo history. For any other error the tool SHALL return the error and keep the operation, so that `undo` can be called again. An operation SHALL become available to `redo` only after its undo worked.
+When Notes answers an undo with an error, the tool SHALL NOT answer `undone: true`. When the error says that the note or its folder does not exist, `undo` SHALL answer `undone: false` with the reason and remove the operation from the undo history. For any other error the tool SHALL return the error and keep the operation, so that `undo` can be called again. One case is different: when Notes does not answer in time while a deleted note is made again, the note may exist already, so `undo` SHALL answer `undone: false` and remove the operation. When the operation is removed because the note no longer exists, or may have been made again, the answer SHALL carry a captured body in `captured_title` and `captured_body_html`. An operation SHALL become available to `redo` only after its undo worked.
 
 #### Scenario: Undo meets an error
 
@@ -168,3 +225,70 @@ When Notes answers an undo with an error, the tool SHALL NOT answer `undone: tru
 - **GIVEN** a `delete_note` whose earlier state was captured, and the folder was deleted afterwards
 - **WHEN** `undo` is called
 - **THEN** the answer is `undone: false` with a reason, and the undo depth and the redo depth are 0
+
+##### Example: note and folder are gone
+
+- **GIVEN** a `delete_note` whose earlier state was captured, and neither the note nor its folder exists any more
+- **WHEN** `undo` is called
+- **THEN** the answer is `undone: false` and has the title in `captured_title` and the body in `captured_body_html`
+
+##### Example: new note does not answer in time
+
+- **GIVEN** a deleted note that was removed from Recently Deleted
+- **WHEN** Notes makes the note again but answers with AppleScript error -1712, and `undo` is called twice
+- **THEN** both answers are `undone: false`, the first carries the captured body, and one note was made
+
+---
+### Requirement: Changes and undo steps SHALL run one at a time on the main thread
+
+Every tool that changes notes or folders, and `undo`, `redo` and `undo_history`, SHALL run as one step: no other of these tools starts between its first look at the undo history and its last change to it. Every script SHALL run on the main thread, whichever thread a tool call arrives on, because the answer to an Apple event that another thread sends comes many seconds late or not before the timeout.
+
+#### Scenario: Calls overlap
+
+- **WHEN** a client sends a call before the previous one was answered
+- **THEN** each operation is recorded and reverted once
+
+##### Example: two undo calls at once
+
+- **GIVEN** an `update_note` and then a `move_note` of note PK 3, and a Notes that takes 0.1 seconds for each write
+- **WHEN** `undo` is called twice at the same time
+- **THEN** both answers are `undone: true` for different operations, the note has its earlier title and folder, and the undo depth is 0
+
+##### Example: write during an undo
+
+- **GIVEN** a `move_note` of note PK 3, and a Notes that takes 0.5 seconds to move a note
+- **WHEN** `undo` is called, `create_note` is called 0.1 seconds later, and then `undo` until the history is empty
+- **THEN** the note is in its first folder and the created note is in Recently Deleted
+
+#### Scenario: Call arrives on another thread
+
+- **WHEN** a tool call is handled on a thread of the concurrency pool
+- **THEN** its script runs on the main thread
+
+##### Example: script from another thread
+
+- **GIVEN** a caller that is not on the main thread
+- **WHEN** it runs a script through the controller
+- **THEN** the script runs on the main thread, and the caller gets its result
+
+---
+### Requirement: get_note SHALL say what it cannot give without the store
+
+When the answer of `get_note` comes from AppleScript, `folder` SHALL be the folder that holds the note and `account` the account that holds that folder, also for a folder inside a folder; both SHALL be empty when Notes does not tell them. A body SHALL be returned whatever characters it has. The answer SHALL have `locked`; for a locked note it SHALL have no `body_html` and no `body_text`, so that it does not look like an empty note.
+
+#### Scenario: Store is not readable
+
+- **WHEN** `get_note` is called without Full Disk Access
+- **THEN** the answer tells a locked note from an empty one
+
+##### Example: locked note without the store
+
+- **GIVEN** no readable store, and Notes reports note PK 3 as password protected
+- **WHEN** `get_note` is called with `x-coredata://STORE-1/ICNote/p3`
+- **THEN** the answer has `locked: true`, the title, and neither `body_html` nor `body_text`
+
+##### Example: body with a tab
+
+- **GIVEN** no readable store, and note PK 3 with a tab in its body
+- **WHEN** `get_note` is called with `x-coredata://STORE-1/ICNote/p3`
+- **THEN** the answer has `locked: false` and the body with its tab
