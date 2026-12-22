@@ -178,6 +178,20 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | `undo` | Revert the most recent write (process-local stack) |
 | `redo` | Reapply an undone operation |
 | `undo_history` | Show the in-memory undo history |
+
+`undo` reads the old state from Notes.app just before each write, and restores it as follows:
+
+| Write | What `undo` does |
+|-------|------------------|
+| `delete_note` | Moves the same note from Recently Deleted back to its folder, attachments included. If the note is no longer there, it makes a new note with the old title and body; `restored_as` is the new id. Attachments may be missing from the new note, and its creation date is the time of the undo. |
+| `update_note` | Writes back the old title and body, whichever the update changed. Attachments that the update removed may not come back. |
+| `move_note` | Moves the note back to its old folder, found by id. |
+| `create_note`, `create_notes_batch` | Moves the created note to Recently Deleted. |
+| `delete_notes_batch`, `move_notes_batch`, folder tools | Not covered. |
+
+`update_note`, `delete_note` and `move_note` return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note. When `undo` cannot restore the old state it returns `undone: false` and a `reason`, and changes nothing.
+
+Note tools accept the `id` from `list_notes`, `get_note` or `create_note`, and the note's `uuid` when SQLite is available. Right after a write, `get_note` can still return the old content for a moment, because Notes.app saves to its database with a delay.
 </details>
 
 ## Body Format (Dual-Track)

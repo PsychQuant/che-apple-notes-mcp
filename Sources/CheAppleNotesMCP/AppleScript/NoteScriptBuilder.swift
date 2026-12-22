@@ -236,20 +236,88 @@ enum NoteScriptBuilder {
         """
     }
 
-    /// Single-roundtrip metadata + body fetch, used when SQLite is unavailable.
-    /// Returns tab-separated values: title \t body_html \t creation_date \t
-    /// modification_date \t folder_name \t account_name \t shared. Fields are
-    /// separated by \t because AppleScript records are awkward to parse from
-    /// NSAppleEventDescriptor.
+    /// Single-roundtrip metadata + body fetch. Returns a list of text items, not
+    /// tab-separated text, because a body can contain a tab: title, body_html,
+    /// creation_date, modification_date, folder_name, account_name, shared,
+    /// folder_id, locked.
+    ///
+    /// The container of a note in a nested folder is a folder whose container is
+    /// again a folder, so the account is found by walking up.
     static func getNoteFull(id: String) -> String {
         """
         tell application "Notes"
             set n to note id \(AppleScriptEscape.quote(id))
-            set f to container of n
-            set a to container of f
-            return (name of n) & "\t" & (body of n) & "\t" & ((creation date of n) as string) & "\t" & ((modification date of n) as string) & "\t" & (name of f) & "\t" & (name of a) & "\t" & ((shared of n) as string)
+            set isLocked to password protected of n
+            set noteBody to ""
+            if not isLocked then set noteBody to body of n
+            set folderName to ""
+            set folderID to ""
+            set accountName to ""
+            try
+                set f to container of n
+                set folderName to name of f
+                set folderID to id of f
+                set a to container of f
+                repeat while class of a is folder
+                    set a to container of a
+                end repeat
+                set accountName to name of a
+            end try
+            return {name of n, noteBody, (creation date of n) as string, (modification date of n) as string, folderName, accountName, (shared of n) as string, folderID, isLocked as string}
         end tell
         """
+    }
+
+    // MARK: - Notes (undo)
+
+    static func noteExists(id: String) -> String {
+        """
+        tell application "Notes"
+            return (exists note id \(AppleScriptEscape.quote(id))) as string
+        end tell
+        """
+    }
+
+    static func moveNote(id: String, toFolderID: String) -> String {
+        """
+        tell application "Notes"
+            move note id \(AppleScriptEscape.quote(id)) to folder id \(AppleScriptEscape.quote(toFolderID))
+            return id of note id \(AppleScriptEscape.quote(id))
+        end tell
+        """
+    }
+
+    /// The body goes first: writing it makes Notes take the title from the
+    /// first line.
+    static func restoreNote(id: String, title: String, bodyHTML: String?) -> String {
+        var lines = [
+            "tell application \"Notes\"",
+            "    set n to note id \(AppleScriptEscape.quote(id))"
+        ]
+        if let bodyHTML {
+            lines.append("    set body of n to \(AppleScriptEscape.quote(bodyHTML))")
+        }
+        lines += restoreTitle(title)
+        lines += ["    return id of n", "end tell"]
+        return lines.joined(separator: "\n")
+    }
+
+    /// The body that Notes returns starts with the title line, so the note is
+    /// made from the body alone; giving the title too would repeat that line.
+    static func recreateNote(title: String, bodyHTML: String, folderID: String) -> String {
+        let lines = [
+            "tell application \"Notes\"",
+            "    set n to make new note with properties {body:\(AppleScriptEscape.quote(bodyHTML))} at folder id \(AppleScriptEscape.quote(folderID))"
+        ] + restoreTitle(title) + ["    return id of n", "end tell"]
+        return lines.joined(separator: "\n")
+    }
+
+    private static func restoreTitle(_ title: String) -> [String] {
+        [
+            "    considering case",
+            "        if name of n is not \(AppleScriptEscape.quote(title)) then set name of n to \(AppleScriptEscape.quote(title))",
+            "    end considering"
+        ]
     }
 
     // MARK: - Batch

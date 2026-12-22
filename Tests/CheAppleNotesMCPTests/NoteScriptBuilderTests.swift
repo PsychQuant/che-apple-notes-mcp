@@ -98,6 +98,44 @@ import Testing
         #expect(s.contains("shared of n"))
     }
 
+    // MARK: - Undo
+
+    @Test func getNoteFullReturnsAListSoThatTabsInTheBodyAreSafe() {
+        let s = NoteScriptBuilder.getNoteFull(id: "note-1")
+        #expect(s.contains("return {name of n, noteBody,"))
+        #expect(!s.contains("\t"))
+    }
+
+    @Test func moveNoteToFolderIDUsesTheID() {
+        let s = NoteScriptBuilder.moveNote(id: "n1", toFolderID: "f1")
+        #expect(s.contains("move note id \"n1\" to folder id \"f1\""))
+    }
+
+    @Test func restoreNoteWritesTheBodyBeforeTheTitle() throws {
+        let s = NoteScriptBuilder.restoreNote(id: "n1", title: "Old", bodyHTML: "<div>b</div>")
+        let body = try #require(s.range(of: "set body of n to \"<div>b</div>\""))
+        let title = try #require(s.range(of: "set name of n to \"Old\""))
+        #expect(body.lowerBound < title.lowerBound)
+    }
+
+    @Test func restoreNoteWithoutBodyLeavesTheBodyAlone() {
+        let s = NoteScriptBuilder.restoreNote(id: "n1", title: "Old", bodyHTML: nil)
+        #expect(!s.contains("set body"))
+    }
+
+    @Test func recreateNoteDoesNotGiveTheTitleTwice() {
+        let s = NoteScriptBuilder.recreateNote(title: "T", bodyHTML: "<div>T</div>", folderID: "f1")
+        #expect(s.contains("with properties {body:\"<div>T</div>\"} at folder id \"f1\""))
+        #expect(!s.contains("{name:"))
+    }
+
+    @Test func undoScriptsEscapeTheirInput() {
+        let s = NoteScriptBuilder.restoreNote(id: "n\"1", title: "a\"b", bodyHTML: "c\"d")
+        #expect(s.contains("note id \"n\\\"1\""))
+        #expect(s.contains("\"a\\\"b\""))
+        #expect(s.contains("\"c\\\"d\""))
+    }
+
     @Test func listNotesInFolderLimitEmitsExit() {
         let s = NoteScriptBuilder.listNotesInFolder(folderName: "Inbox", account: "iCloud", limit: 10)
         #expect(s.contains("count of out) ≥ 10"))

@@ -9,6 +9,8 @@ final class NotesStoreReader {
     private var db: OpaquePointer?
     private let path: String
     private var entityIDs: [String: Int32] = [:]
+    /// nil when the database does not say; ids then fall back to the note UUID.
+    private(set) var storeUUID: String?
 
     init(at url: URL = Capabilities.noteStoreURL) throws {
         self.path = url.path
@@ -24,6 +26,15 @@ final class NotesStoreReader {
 
         // Populate entity ID cache from Z_PRIMARYKEY.
         try loadEntityIDs()
+        storeUUID = loadStoreUUID()
+    }
+
+    private func loadStoreUUID() -> String? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, SQLQueries.storeUUID, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return columnText(stmt, 0)
     }
 
     deinit {
@@ -158,6 +169,8 @@ final class NotesStoreReader {
         /// nil: no share filter. true: only shared items. false: only unshared.
         /// Heuristic: `ZSERVERSHAREDATA IS NOT NULL OR ZZONEOWNERNAME IS NOT NULL`.
         var sharedOnly: Bool? = nil
+        var notePK: Int64? = nil
+        var noteUUID: String? = nil
     }
 
     func listNotes(options: NoteListOptions = NoteListOptions()) throws -> [Note] {
@@ -176,6 +189,12 @@ final class NotesStoreReader {
             extras.append("n.ZFOLDER = :folderPK")
         } else if options.folderIdentifier != nil {
             extras.append("f.ZIDENTIFIER = :folderIdent")
+        }
+        if options.notePK != nil {
+            extras.append("n.Z_PK = :notePK")
+        }
+        if options.noteUUID != nil {
+            extras.append("n.ZIDENTIFIER = :noteUUID")
         }
         if options.accountName != nil {
             extras.append("a.ZNAME = :accountName")
@@ -231,6 +250,12 @@ final class NotesStoreReader {
         } else if let ident = options.folderIdentifier {
             try bind(stmt: stmt, name: ":folderIdent", value: ident)
         }
+        if let pk = options.notePK {
+            try bind(stmt: stmt, name: ":notePK", value: pk)
+        }
+        if let uuid = options.noteUUID {
+            try bind(stmt: stmt, name: ":noteUUID", value: uuid)
+        }
         if let name = options.accountName {
             try bind(stmt: stmt, name: ":accountName", value: name)
         }
@@ -267,6 +292,7 @@ final class NotesStoreReader {
                 bodyHTML: nil
             )
 
+            note.storeUUID = storeUUID
             if options.includeBody {
                 attachBody(to: &note)
             }
@@ -275,16 +301,24 @@ final class NotesStoreReader {
         return notes
     }
 
+    /// Find one note by its UUID, by the id that Notes uses, or by the id that
+    /// `list_notes` returned up to v0.2.0, which had the account identifier in
+    /// the host. The PK alone never decides: in another store the same PK is
+    /// another note.
     func getNote(identifier: String, includeBody: Bool = true) throws -> Note? {
         var options = NoteListOptions()
         options.includeBody = includeBody
-        var notes = try listNotes(options: options).filter { $0.identifier == identifier }
-        return notes.first.map { n in
-            var copy = n
-            if includeBody && copy.bodyText == nil && !copy.isPasswordProtected {
-                attachBody(to: &copy)
+        switch NoteReference(identifier) {
+        case .uuid(let uuid):
+            options.noteUUID = uuid
+            return try listNotes(options: options).first
+        case .coreData(let host, NoteReference.noteEntity, let pk):
+            options.notePK = pk
+            return try listNotes(options: options).first {
+                host == storeUUID || host == $0.accountIdentifier
             }
-            return copy
+        case .coreData, .unknownURL:
+            return nil
         }
     }
 
@@ -419,7 +453,7 @@ final class NotesStoreReader {
 
         var results: [Note] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
-            results.append(Note(
+            var note = Note(
                 pk: sqlite3_column_int64(stmt, 0),
                 identifier: columnText(stmt, 1) ?? "",
                 title: columnText(stmt, 2) ?? "(untitled)",
@@ -435,7 +469,9 @@ final class NotesStoreReader {
                 shared: sqlite3_column_int(stmt, 12) != 0,
                 bodyText: nil,
                 bodyHTML: nil
-            ))
+            )
+            note.storeUUID = storeUUID
+            results.append(note)
         }
         return results
     }

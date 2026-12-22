@@ -1,8 +1,7 @@
 import Foundation
 
-/// Identifier used by AppleScript (`note id "x-coredata://..."`). Persisted in
-/// the SQLite column ZIDENTIFIER. We surface this directly to callers so a note
-/// returned from SQLite can be targeted by AS write tools.
+/// UUID of a note, persisted in the SQLite column ZIDENTIFIER. AppleScript does
+/// not know it; see `Note.appleScriptID` for the id that write tools need.
 typealias NoteID = String
 
 struct Account {
@@ -34,7 +33,7 @@ struct Note {
     let folderPK: Int64?
     let folderName: String?
     let accountName: String?
-    let accountIdentifier: String?  // account UUID, used to build AS id
+    let accountIdentifier: String?  // ZIDENTIFIER of the account
     let creationDate: Date?
     let modificationDate: Date?
     let isPinned: Bool
@@ -45,14 +44,17 @@ struct Note {
     let shared: Bool
 
     /// Construct the AppleScript `note id "..."` URL form. Needed because
-    /// Notes.app's AppleScript dictionary expects `x-coredata://<acct-uuid>/ICNote/p<Z_PK>`
+    /// Notes.app's AppleScript dictionary expects `x-coredata://<store-uuid>/ICNote/p<Z_PK>`
     /// while SQLite ZIDENTIFIER stores just the note UUID.
     var appleScriptID: String {
-        guard let acct = accountIdentifier, !acct.isEmpty else {
+        guard let storeUUID, !storeUUID.isEmpty else {
             return identifier  // fallback — write ops may fail
         }
-        return "x-coredata://\(acct)/ICNote/p\(pk)"
+        return "x-coredata://\(storeUUID)/\(NoteReference.noteEntity)/p\(pk)"
     }
+
+    /// UUID of the store the note was read from (`Z_METADATA.Z_UUID`).
+    var storeUUID: String?
 
     /// Optional body payload. Populated by `get_note` or `list_notes` with
     /// `include_body=true`. nil means not requested; empty string means empty note.

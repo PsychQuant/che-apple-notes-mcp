@@ -19,6 +19,13 @@ final class NotesController {
                 return "Unexpected AppleScript result: \(detail)"
             }
         }
+
+        /// Notes says that the note or folder does not exist ("Can't get …").
+        /// Other errors, a timeout for example, can go away by themselves.
+        var isNoSuchObject: Bool {
+            if case .executionFailed(number: -1728, _) = self { return true }
+            return false
+        }
     }
 
     // MARK: - Run
@@ -156,16 +163,20 @@ final class NotesController {
         let folderName: String
         let accountName: String
         let shared: Bool
+        /// Empty when Notes does not tell the folder of the note.
+        let folderID: String
+        /// `bodyHTML` is empty for a locked note.
+        let locked: Bool
     }
 
     /// Fetch full note metadata + body in one AppleScript roundtrip.
-    /// Used when SQLite is unavailable (FDA not granted). Returns nil if the
-    /// note cannot be found or the response is malformed.
+    /// Used when SQLite is unavailable (FDA not granted), and to capture the
+    /// state of a note before it is changed. Throws when the note cannot be
+    /// found or the response is malformed.
     func getNoteFull(id: String) throws -> ASNoteFull {
-        let raw = try runReturningString(NoteScriptBuilder.getNoteFull(id: id))
-        let parts = raw.components(separatedBy: "\t")
-        guard parts.count == 7 else {
-            throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 7")
+        let parts = try runReturningList(NoteScriptBuilder.getNoteFull(id: id))
+        guard parts.count == 9 else {
+            throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 9")
         }
         return ASNoteFull(
             title: parts[0],
@@ -174,8 +185,30 @@ final class NotesController {
             modificationDate: parts[3],
             folderName: parts[4],
             accountName: parts[5],
-            shared: parts[6] == "true"
+            shared: parts[6] == "true",
+            folderID: parts[7],
+            locked: parts[8] == "true"
         )
+    }
+
+    // MARK: - Notes (undo)
+
+    func noteExists(id: String) throws -> Bool {
+        try runReturningString(NoteScriptBuilder.noteExists(id: id)) == "true"
+    }
+
+    func moveNote(id: String, toFolderID: String) throws -> String {
+        try runReturningString(NoteScriptBuilder.moveNote(id: id, toFolderID: toFolderID))
+    }
+
+    func restoreNote(id: String, title: String, bodyHTML: String?) throws {
+        _ = try runReturningString(NoteScriptBuilder.restoreNote(id: id, title: title, bodyHTML: bodyHTML))
+    }
+
+    func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
+        try runReturningString(NoteScriptBuilder.recreateNote(
+            title: title, bodyHTML: bodyHTML, folderID: folderID
+        ))
     }
 
     // MARK: - Batch

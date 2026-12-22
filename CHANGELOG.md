@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `undo` after `delete_note`, `update_note` or `move_note` now restores the note. Before, it could report `undone: true` and change nothing, or lose the body, because the id that `list_notes` returns could not be looked up when the old state was read. (#10)
+- `list_notes`, `get_note` and `search_notes` return the id that Notes.app uses (the store UUID, not the account identifier), so an id from a read tool works in the write tools, and `get_note` finds a note by that id in SQLite. (#10)
+
+### Changed
+
+- `undo` of `delete_note` moves the same note back from Recently Deleted and keeps its id. A new note is made only when the original is gone; the result then has `restored_as`.
+- `update_note`, `delete_note` and `move_note` return `undo_available`, and `undo_unavailable_reason` when it is `false`.
+- `undo` returns `undone: false` with a `reason` when the old state cannot be restored. An error that can pass, such as a timeout, keeps the operation so that `undo` can be tried again.
+- Note tools also accept the note's `uuid`, and reject folder and account ids.
+
 ## [0.2.0] - 2026-04-22
 
 ### Added (Apple Notes Sharing, fully spec-driven)

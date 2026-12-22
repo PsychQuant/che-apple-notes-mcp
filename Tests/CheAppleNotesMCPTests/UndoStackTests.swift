@@ -10,13 +10,31 @@ import Testing
         #expect(stack.redoDepth() == 0)
     }
 
-    @Test func popForUndoMovesEntryToRedoStack() {
+    @Test func nextUndoLeavesTheStacksAlone() {
         let stack = UndoStack()
         stack.record(.create(id: "abc"))
 
-        let op = stack.popForUndo()
+        #expect(stack.nextUndo() != nil)
+        #expect(stack.undoDepth() == 1)
+        #expect(stack.redoDepth() == 0)
+    }
 
-        #expect(op != nil)
+    @Test func discardUndoDoesNotOfferRedo() {
+        let stack = UndoStack()
+        stack.record(.create(id: "abc"))
+
+        stack.discardUndo()
+
+        #expect(stack.undoDepth() == 0)
+        #expect(stack.redoDepth() == 0)
+    }
+
+    @Test func completeUndoMovesEntryToRedoStack() {
+        let stack = UndoStack()
+        stack.record(.create(id: "abc"))
+
+        stack.completeUndo()
+
         #expect(stack.undoDepth() == 0)
         #expect(stack.redoDepth() == 1)
     }
@@ -24,7 +42,7 @@ import Testing
     @Test func popForRedoMovesEntryBack() {
         let stack = UndoStack()
         stack.record(.create(id: "abc"))
-        _ = stack.popForUndo()
+        stack.completeUndo()
 
         let op = stack.popForRedo()
 
@@ -33,9 +51,9 @@ import Testing
         #expect(stack.redoDepth() == 0)
     }
 
-    @Test func popForUndoOnEmptyReturnsNil() {
+    @Test func nextUndoOnEmptyReturnsNil() {
         let stack = UndoStack()
-        #expect(stack.popForUndo() == nil)
+        #expect(stack.nextUndo() == nil)
     }
 
     @Test func popForRedoOnEmptyReturnsNil() {
@@ -46,7 +64,7 @@ import Testing
     @Test func newRecordClearsRedoStack() {
         let stack = UndoStack()
         stack.record(.create(id: "a"))
-        _ = stack.popForUndo()
+        stack.completeUndo()
         #expect(stack.redoDepth() == 1)
 
         stack.record(.create(id: "b"))
@@ -73,8 +91,8 @@ import Testing
     @Test func historyRendersEachOperationOnce() {
         let stack = UndoStack()
         stack.record(.create(id: "x"))
-        stack.record(.delete(id: "y", title: "t", bodyHTML: "b", folder: "f", account: "a"))
-        stack.record(.move(id: "z", fromFolder: "src", account: nil, toFolder: "dst"))
+        stack.record(.delete(id: "y", title: "t", bodyHTML: "b", folderID: "f"))
+        stack.record(.move(id: "z", fromFolderID: "src", toFolder: "dst", toAccount: nil))
 
         let history = stack.history()
 

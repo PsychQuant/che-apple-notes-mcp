@@ -7,17 +7,17 @@ import Testing
     private func makeNote(
         pk: Int64 = 42,
         identifier: String = "note-uuid",
-        accountIdentifier: String? = "acct-uuid",
+        storeUUID: String? = "store-uuid",
         shared: Bool = false
     ) -> Note {
-        Note(
+        var note = Note(
             pk: pk,
             identifier: identifier,
             title: "t",
             folderPK: nil,
             folderName: nil,
             accountName: nil,
-            accountIdentifier: accountIdentifier,
+            accountIdentifier: "acct-uuid",
             creationDate: nil,
             modificationDate: nil,
             isPinned: false,
@@ -28,21 +28,19 @@ import Testing
             bodyHTML: nil,
             bodyDecodeError: false
         )
+        note.storeUUID = storeUUID
+        return note
     }
 
-    @Test func appleScriptIDUsesAccountAndPrimaryKey() {
-        let n = makeNote(pk: 7, accountIdentifier: "abc")
+    @Test func appleScriptIDUsesStoreAndPrimaryKey() {
+        let n = makeNote(pk: 7, storeUUID: "abc")
         #expect(n.appleScriptID == "x-coredata://abc/ICNote/p7")
     }
 
-    @Test func appleScriptIDFallsBackWhenAccountMissing() {
-        let n = makeNote(identifier: "fallback-uuid", accountIdentifier: nil)
+    @Test(arguments: [nil, ""] as [String?])
+    func appleScriptIDFallsBackWithoutStoreUUID(storeUUID: String?) {
+        let n = makeNote(identifier: "fallback-uuid", storeUUID: storeUUID)
         #expect(n.appleScriptID == "fallback-uuid")
-    }
-
-    @Test func appleScriptIDFallsBackWhenAccountEmpty() {
-        let n = makeNote(identifier: "empty-acct", accountIdentifier: "")
-        #expect(n.appleScriptID == "empty-acct")
     }
 
     @Test func bodyDecodeErrorDefaultsFalse() {
