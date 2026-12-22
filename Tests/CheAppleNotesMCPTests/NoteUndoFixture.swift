@@ -93,6 +93,8 @@ class FakeNotes: NotesScripting {
     }
 
     static let trashID = "x-coredata://STORE-1/ICFolder/p9"
+    /// A folder inside another one can have any name, also this one.
+    static let nestedID = "x-coredata://STORE-1/ICFolder/p10"
     static let timedOut = NotesController.ControllerError.executionFailed(number: -1712, message: "AppleEvent timed out.")
     static let noSuchObject = NotesController.ControllerError.executionFailed(number: -1728, message: "Can't get object.")
 
@@ -101,7 +103,9 @@ class FakeNotes: NotesScripting {
             title: "Groceries", body: "<div>Groceries</div><div>milk</div>", folderID: TestStore.inboxID
         )
     ]
-    var folders = [TestStore.inboxID: "Inbox", TestStore.archiveID: "Archive", FakeNotes.trashID: "Recently Deleted"]
+    var folders = [TestStore.inboxID: "Inbox", TestStore.archiveID: "Archive", FakeNotes.trashID: "Recently Deleted", FakeNotes.nestedID: "Recently Deleted"]
+    /// Notes answers, but does not tell the folder of a note.
+    var hidesFolder = false
 
     /// Every id handed over by a write tool or by undo, in order.
     private(set) var writes: [String] = []
@@ -191,8 +195,9 @@ class FakeNotes: NotesScripting {
         let note = try note(id)
         return .init(
             title: note.title, bodyHTML: note.body, creationDate: "", modificationDate: "",
-            folderName: folders[note.folderID] ?? "", accountName: "Home", shared: false,
-            folderID: note.folderID, locked: note.locked, attachmentCount: note.attachments
+            folderName: hidesFolder ? "" : folders[note.folderID] ?? "", accountName: "Home", shared: false,
+            folderID: hidesFolder ? "" : note.folderID, locked: note.locked, attachmentCount: note.attachments,
+            folderIsTopLevel: hidesFolder ? nil : note.folderID != Self.nestedID
         )
     }
 

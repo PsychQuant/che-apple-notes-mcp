@@ -17,11 +17,12 @@ import MCP
     /// `requires Full Disk Access`.
     private let fdaRequiredSubstring = "requires Full Disk Access"
 
-    @Test func getShareMetadataThrowsFeatureRequiresSQLiteWhenSqliteUnavailable() async throws {
+    @Test(arguments: ["00000000-0000-0000-0000-000000000000", "x-coredata://STORE-1/ICNote/p3"])
+    func getShareMetadataThrowsFeatureRequiresSQLiteWhenSqliteUnavailable(identifier: String) async throws {
         // Finding 10 regression guard: spec R4 scenario — "Tool errors with
         // clear message when SQLite unavailable".
         let server = await CheAppleNotesMCPServer(sqlite: nil)
-        let args: [String: Value] = ["identifier": .string("00000000-0000-0000-0000-000000000000")]
+        let args: [String: Value] = ["identifier": .string(identifier)]
         do {
             _ = try await server.executeToolCall(name: "get_share_metadata", arguments: args)
             Issue.record("expected featureRequiresSQLite throw but got success")

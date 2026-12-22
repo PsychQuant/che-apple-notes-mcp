@@ -186,9 +186,16 @@ final class NotesController {
         /// `bodyHTML` is empty for a locked note.
         let locked: Bool
         let attachmentCount: Int
+        /// Whether the folder is directly in the account; nil when Notes does not tell.
+        let folderIsTopLevel: Bool?
 
-        /// The name does not depend on the language of the system.
-        var isInRecentlyDeleted: Bool { folderName == "Recently Deleted" }
+        /// nil when Notes does not tell. The name does not depend on the language
+        /// of the system. Notes refuses a second folder of that name directly in
+        /// an account, but not inside another folder.
+        var isInRecentlyDeleted: Bool? {
+            guard !folderName.isEmpty else { return nil }
+            return folderName == "Recently Deleted" ? folderIsTopLevel : false
+        }
     }
 
     /// Fetch full note metadata + body in one AppleScript roundtrip.
@@ -197,8 +204,8 @@ final class NotesController {
     /// found or the response is malformed.
     func getNoteFull(id: String) throws -> ASNoteFull {
         let parts = try runReturningList(NoteScriptBuilder.getNoteFull(id: id))
-        guard parts.count == 10 else {
-            throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 10")
+        guard parts.count == 11 else {
+            throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 11")
         }
         return ASNoteFull(
             title: parts[0],
@@ -210,7 +217,8 @@ final class NotesController {
             shared: parts[6] == "true",
             folderID: parts[7],
             locked: parts[8] == "true",
-            attachmentCount: Int(parts[9]) ?? 0
+            attachmentCount: Int(parts[9]) ?? 0,
+            folderIsTopLevel: parts[10].isEmpty ? nil : parts[10] == "true"
         )
     }
 

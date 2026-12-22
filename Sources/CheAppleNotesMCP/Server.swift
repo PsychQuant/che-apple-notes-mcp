@@ -661,10 +661,10 @@ final class CheAppleNotesMCPServer {
     private func handleDeleteNote(_ args: [String: Value]) throws -> String {
         let id = try requireNoteID(args)
         let operation = undoable("deleted note \(id)", id: id) { before in
-            if before.isInRecentlyDeleted {
+            guard let folderID = before.folderID, let isGone = before.isInRecentlyDeleted else { throw Self.folderUnknown }
+            if isGone {
                 throw UndoUnavailable(reason: "the note was already in Recently Deleted, so deleting it is permanent")
             }
-            guard let folderID = before.folderID else { throw Self.folderUnknown }
             return .delete(
                 id: id, title: before.title, bodyHTML: before.bodyHTML, folderID: folderID,
                 attachments: before.attachmentCount
@@ -760,40 +760,22 @@ final class CheAppleNotesMCPServer {
 
     // MARK: - Handlers: share metadata
 
-    /// ## Error ordering rationale (#6 F8)
-    ///
-    /// When both conditions hold — caller passed `x-coredata://` URL AND
-    /// SQLite is unavailable — we throw `invalidArgument` (input validation),
-    /// not `featureRequiresSQLite` (FDA missing). A strict literal reading of
-    /// spec R4 ("Tool errors with clear message when SQLite unavailable")
-    /// would prefer the latter.
-    ///
-    /// We prefer `invalidArgument` because:
-    /// 1. The caller can act on "wrong identifier form" immediately; FDA is a
-    ///    one-time setup issue that's orthogonal to their current call.
-    /// 2. Surfacing the id-form error first is consistent with how most
-    ///    validation frameworks order checks (shape before permissions).
-    /// 3. Callers with correct FDA still hit the `invalidArgument` branch
-    ///    for x-coredata URLs, so the behavior is uniform.
-    ///
-    /// The spec's R4 scenario focuses on the simple case (raw UUID + no FDA),
-    /// which still fires `featureRequiresSQLite` correctly.
     private func handleGetShareMetadata(_ args: [String: Value]) throws -> String {
         let identifier = try requireString(args, "identifier")
+        guard let sqlite else {
+            throw NotesServerError.featureRequiresSQLite("get_share_metadata")
+        }
         // ZICINVITATION.ZROOTOBJECT joins by ZIDENTIFIER (UUID). An x-coredata://
         // URL is translated when it names a note in the store. Any other URL is
         // refused: answering {isShared:false} for a shared item would be a false
         // negative; be loud.
         if identifier.hasPrefix("x-coredata://") {
-            if let sqlite, let note = try sqlite.getNote(identifier: identifier, includeBody: false) {
+            if let note = try sqlite.getNote(identifier: identifier, includeBody: false) {
                 return jsonify(try sqlite.getShareMetadata(identifier: note.identifier).asDictionary())
             }
             throw NotesServerError.invalidArgument(
                 "get_share_metadata requires the id or uuid of a note as list_notes/get_note return them, or the raw ZIDENTIFIER UUID of a folder; no note in the store has the x-coredata:// URL \(identifier)"
             )
-        }
-        guard let sqlite else {
-            throw NotesServerError.featureRequiresSQLite("get_share_metadata")
         }
         let metadata = try sqlite.getShareMetadata(identifier: identifier)
         return jsonify(metadata.asDictionary())

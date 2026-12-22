@@ -7,7 +7,8 @@ struct NoteSnapshot {
     let bodyHTML: String?
     /// nil when Notes does not tell the folder.
     let folderID: String?
-    let isInRecentlyDeleted: Bool
+    /// nil when Notes does not tell.
+    let isInRecentlyDeleted: Bool?
     let attachmentCount: Int
 }
 
@@ -63,7 +64,10 @@ extension NotesScripting {
             switch operation {
             case .create(let id):
                 // Deleting a note that is there already removes it for good.
-                if try !getNoteFull(id: id).isInRecentlyDeleted { try deleteNote(id: id) }
+                guard let isGone = try getNoteFull(id: id).isInRecentlyDeleted else {
+                    throw UndoUnavailable(reason: "Notes did not say which folder the note is in; deleting it could be permanent")
+                }
+                if !isGone { try deleteNote(id: id) }
             case .update(let id, let oldTitle, let oldBodyHTML, _, let newBodyHTML, let attachments):
                 let body = newBodyHTML == nil ? nil : oldBodyHTML
                 try restoreNote(id: id, title: oldTitle, bodyHTML: body)

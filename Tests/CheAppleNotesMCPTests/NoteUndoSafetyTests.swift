@@ -110,6 +110,34 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(notes.notes[id]?.folderID == FakeNotes.trashID)
     }
 
+    @Test func `Undo of a create does not delete when Notes does not tell the folder`() async throws {
+        let server = await makeServer()
+        _ = try await call(server, "create_note", ["title": .string("New"), "body_text": .string("x")])
+        let writes = notes.writes
+        notes.hidesFolder = true
+
+        let undone = try await call(server, "undo")
+        #expect(undone["undone"] as? Bool == false)
+        #expect((undone["reason"] as? String)?.contains("folder") == true)
+        #expect(notes.writes == writes)
+    }
+
+    @Test func `A folder inside another one is not Recently Deleted, whatever its name`() async throws {
+        let server = await makeServer()
+        let created = try await call(server, "create_note", ["title": .string("New"), "body_text": .string("x")])
+        let id = try #require(created["id"] as? String)
+        notes.notes[id]?.folderID = FakeNotes.nestedID
+
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(notes.notes[id]?.folderID == FakeNotes.trashID)
+
+        notes.notes[TestStore.noteID]?.folderID = FakeNotes.nestedID
+        let deleted = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])
+        #expect(deleted["undo_available"] as? Bool == true)
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(notes.notes[TestStore.noteID]?.folderID == FakeNotes.nestedID)
+    }
+
     // spectra-scenario: note-undo / Create is undone / refused redo
     @Test func `A refused redo leaves nothing to undo`() async throws {
         let server = await makeServer()
