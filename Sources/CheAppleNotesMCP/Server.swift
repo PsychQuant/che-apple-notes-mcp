@@ -643,7 +643,7 @@ final class CheAppleNotesMCPServer {
         let folder = args["folder"]?.stringValue
         let account = args["account"]?.stringValue
 
-        let id = try change(Self.unnamedCreate) {
+        let id = try change(Self.unnamedCreate, old: nil) {
             try applescript.createNote(title: title, bodyHTML: bodyHTML, folder: folder, account: account)
         }
         undoStack.record(.create(id: id))
@@ -667,7 +667,8 @@ final class CheAppleNotesMCPServer {
             throw NotesServerError.invalidArgument("update_note needs a title, body_text or body_html")
         }
 
-        let operation = undoable("updated note \(id)", id: id) { before in
+        let before = readBeforeWrite(id)
+        let operation = undoable("updated note \(id)", before) { before in
             if newBodyHTML != nil && before.bodyHTML == nil {
                 throw UndoUnavailable(reason: "the note is locked, so its content could not be read before the change")
             }
@@ -676,7 +677,9 @@ final class CheAppleNotesMCPServer {
                 newTitle: newTitle, newBodyHTML: newBodyHTML
             )
         }
-        _ = try change(operation) { try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML) }
+        _ = try change("updated note \(id)", old: before) {
+            try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
+        }
         return finishWrite(
             operation, result: ["id": id, "updated": true], limit: newBodyHTML == nil ? nil : UndoOutcome.attachmentLimit
         )
@@ -684,7 +687,8 @@ final class CheAppleNotesMCPServer {
 
     private func handleDeleteNote(_ args: [String: Value]) throws -> String {
         let id = try requireNoteID(args)
-        let operation = undoable("deleted note \(id)", id: id) { before in
+        let before = readBeforeWrite(id)
+        let operation = undoable("deleted note \(id)", before) { before in
             guard let folderID = before.folderID, let isGone = before.isInRecentlyDeleted else { throw Self.folderUnknown }
             if isGone {
                 throw UndoUnavailable(reason: "the note was already in Recently Deleted, so deleting it is permanent")
@@ -693,7 +697,7 @@ final class CheAppleNotesMCPServer {
                 id: id, title: before.title, bodyHTML: before.bodyHTML, folderID: folderID
             )
         }
-        try change(operation) { try applescript.deleteNote(id: id) }
+        try change("deleted note \(id)", old: before) { try applescript.deleteNote(id: id) }
 
         var limit: String?
         if case .delete(_, _, nil, _) = operation {
@@ -707,45 +711,58 @@ final class CheAppleNotesMCPServer {
         let folder = try requireString(args, "folder")
         let account = args["account"]?.stringValue
 
-        let operation = undoable("moved note \(id) to \(folder)", id: id) { before in
-            guard let folderID = before.folderID else { throw Self.folderUnknown }
-            return .move(id: id, fromFolderID: folderID, toFolder: folder, toAccount: account)
-        }
-        try change(operation) { try applescript.moveNote(id: id, toFolderName: folder, account: account) }
+        let description = "moved note \(id) to \(folder)"
+        // A move loses no content, so the note is read only for undo.
+        let operation = !keepsUndoHistory ? .notCaptured(description: description, reason: Self.noHistory)
+            : undoable(description, readBeforeWrite(id)) { before in
+                guard let folderID = before.folderID else { throw Self.folderUnknown }
+                return .move(id: id, fromFolderID: folderID, toFolder: folder, toAccount: account)
+            }
+        try change(description, old: nil) { try applescript.moveNote(id: id, toFolderName: folder, account: account) }
         return finishWrite(operation, result: ["id": id, "moved_to": folder])
     }
 
     private static let folderUnknown = UndoUnavailable(reason: "Notes did not say which folder the note is in")
 
-    /// Capture the note before a write and build the operation that undo needs.
-    /// A capture that fails does not stop the write: the operation then records
-    /// why undo is not available.
+    private static let noHistory = "each --cli call is a process of its own, and the undo history ends with it"
+
+    /// What the note is like now. A read that fails does not stop the write.
+    private func readBeforeWrite(_ id: String) -> Result<NoteSnapshot, Error> {
+        Result { try applescript.snapshot(of: id) }
+    }
+
+    /// Build the operation that undo needs from what the note was like before
+    /// the write, or record why undo is not available.
     private func undoable(
-        _ description: String, id: String, _ make: (NoteSnapshot) throws -> UndoStack.Operation
+        _ description: String, _ before: Result<NoteSnapshot, Error>, _ make: (NoteSnapshot) throws -> UndoStack.Operation
     ) -> UndoStack.Operation {
         do {
-            return try make(applescript.snapshot(of: id))
+            return try make(before.get())
+        } catch let error as UndoUnavailable {
+            return .notCaptured(description: description, reason: error.reason)
         } catch {
-            let reason = (error as? UndoUnavailable)?.reason ?? error.localizedDescription
+            let reason = "the note could not be read before the change: \(error.localizedDescription)"
             return .notCaptured(description: description, reason: reason)
         }
     }
 
     /// Notes gives the id of a new note only with an answer that is not an error.
-    private static let unnamedCreate = UndoStack.Operation.notCaptured(
-        description: "created a note", reason: "Notes did not give its id"
-    )
+    private static let unnamedCreate = "created a note"
 
     /// Ask Notes for one change. When it answers with an error, the change may
     /// have been made: the history then keeps a step for it, so that undo does
     /// not pass over it to an older change, and the error says so.
-    private func change<T>(_ operation: UndoStack.Operation, _ write: () throws -> T) throws -> T {
+    /// - Parameter old: the note before the change; nil when the change cannot lose its content.
+    private func change<T>(
+        _ description: String, old: Result<NoteSnapshot, Error>?, _ write: () throws -> T
+    ) throws -> T {
         do {
             return try write()
         } catch where Self.mayHaveBeenDone(error) {
-            undoStack.record(.outcomeUnknown(operation))
+            let content = try? old?.get().content
+            undoStack.record(.outcomeUnknown(description: description, old: content))
             sqlite?.checkpoint()
-            throw OutcomeUnknown(cause: error, details: operation.oldContent.map { jsonify($0.fields) })
+            throw OutcomeUnknown(cause: error, details: content.map { jsonify($0.fields) })
         }
     }
 
@@ -762,7 +779,7 @@ final class CheAppleNotesMCPServer {
         sqlite?.checkpoint()
         var unavailable: String?
         if case .notCaptured(_, let reason) = operation { unavailable = reason }
-        if !keepsUndoHistory { unavailable = "each --cli call is a process of its own, and the undo history ends with it" }
+        if !keepsUndoHistory { unavailable = Self.noHistory }
 
         var result = result
         result["undo_available"] = unavailable == nil
@@ -871,7 +888,7 @@ final class CheAppleNotesMCPServer {
                 undoStack.record(.create(id: id))
                 ids.append(id)
             } catch {
-                if Self.mayHaveBeenDone(error) { undoStack.record(.outcomeUnknown(Self.unnamedCreate)) }
+                if Self.mayHaveBeenDone(error) { undoStack.record(.outcomeUnknown(description: Self.unnamedCreate, old: nil)) }
                 throw stopped(
                     "create_notes_batch", at: "notes[\(index)]", error,
                     ["ids": ids, "count": ids.count, "failed_index": index]
@@ -986,11 +1003,14 @@ final class CheAppleNotesMCPServer {
                 undoStack.abandonRedo()
                 return jsonify(["redone": false, "reason": "create redo requires new create call", "id": id] as [String: Any])
             case .update(let id, _, _, let newTitle, let newBodyHTML):
-                _ = try change(op) { try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML) }
+                _ = try change(op.humanDescription, old: readBeforeWrite(id)) {
+                    try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
+                }
                 if newBodyHTML != nil { result["undo_limit"] = UndoOutcome.attachmentLimit }
             case .delete(let id, _, _, _):
                 // Deleting a note that is in Recently Deleted already removes it for good.
-                let isGone = try applescript.getNoteFull(id: id).isInRecentlyDeleted
+                let before = try applescript.snapshot(of: id)
+                let isGone = before.isInRecentlyDeleted
                 guard isGone == false else {
                     undoStack.abandonRedo()
                     let reason = isGone == nil
@@ -998,9 +1018,11 @@ final class CheAppleNotesMCPServer {
                         : "the note is already in Recently Deleted, and deleting it there would be permanent"
                     return jsonify(["redone": false, "reason": reason, "id": id] as [String: Any])
                 }
-                try change(op) { try applescript.deleteNote(id: id) }
+                try change(op.humanDescription, old: .success(before)) { try applescript.deleteNote(id: id) }
             case .move(let id, _, let toFolder, let account):
-                try change(op) { try applescript.moveNote(id: id, toFolderName: toFolder, account: account) }
+                try change(op.humanDescription, old: nil) {
+                    try applescript.moveNote(id: id, toFolderName: toFolder, account: account)
+                }
             case .notCaptured, .outcomeUnknown:
                 // Never undone, so it never reaches the redo stack.
                 return jsonify(["redone": false, "reason": op.humanDescription] as [String: Any])

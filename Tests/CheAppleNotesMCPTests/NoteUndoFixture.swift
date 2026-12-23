@@ -109,6 +109,7 @@ class FakeNotes: NotesScripting {
     /// Every id handed over by a write tool or by undo, in order.
     private(set) var writes: [String] = []
     private(set) var bodyWrites = 0
+    private(set) var reads = 0
     var readError: Error?
     var writeError: Error?
     /// How long Notes takes for a write that is not a create.
@@ -197,6 +198,7 @@ class FakeNotes: NotesScripting {
     }
 
     func getNoteFull(id: String) throws -> NotesController.ASNoteFull {
+        reads += 1
         if let readError { throw readError }
         let note = try note(id)
         return .init(

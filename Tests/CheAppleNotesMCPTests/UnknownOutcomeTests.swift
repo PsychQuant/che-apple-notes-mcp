@@ -34,7 +34,13 @@ import Testing
         return try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: String])
     }
 
+    /// The content that an answer of `undo` carries.
+    private func captured(in answer: [String: Any]) -> [String: String] {
+        answer.filter { $0.key.hasPrefix("captured_") }.compactMapValues { $0 as? String }
+    }
+
     private static let note = Value.string(TestStore.noteID)
+    private static let old = ["captured_title": "Groceries", "captured_body_html": "<div>Groceries</div><div>milk</div>"]
     static let writes: [(String, [String: Value])] = [
         ("update_note", ["id": note, "title": "New", "body_html": "<div>bread</div>"]),
         ("update_note", ["id": note, "title": "New"]),
@@ -67,19 +73,60 @@ import Testing
     }
 
     // spectra-scenario: note-undo / Write ends in an error / old title and body
-    @Test(arguments: [true, false])
-    func `The old title and body come with the error`(keepsUndoHistory: Bool) async throws {
+    @Test(arguments: [
+        ("update_note", ["id": note, "body_html": "<div>bread</div>"]),
+        ("delete_note", ["id": note]),
+    ] as [(String, [String: Value])], [true, false])
+    func `The old title and body come with the error`(
+        write: (tool: String, arguments: [String: Value]), keepsUndoHistory: Bool
+    ) async throws {
         let server = await makeServer(keepsUndoHistory: keepsUndoHistory)
-        let old = ["captured_title": "Groceries", "captured_body_html": "<div>Groceries</div><div>milk</div>"]
-
         notes.answersLate = true
-        let text = try await failure(server, "update_note", ["id": Self.note, "body_html": "<div>bread</div>"])
-        #expect(try details(of: text) == old)
+        let text = try await failure(server, write.tool, write.arguments)
+        #expect(try details(of: text) == Self.old)
 
         guard keepsUndoHistory else { return }
-        let undone = try await call(server, "undo")
-        #expect(undone["captured_title"] as? String == old["captured_title"])
-        #expect(undone["captured_body_html"] as? String == old["captured_body_html"])
+        #expect(captured(in: try await call(server, "undo")) == Self.old)
+    }
+
+    // spectra-scenario: note-undo / Write ends in an error / delete that cannot be undone
+    @Test(arguments: [true, false])
+    func `The content of a note that is deleted for good comes with the error`(folderIsKnown: Bool) async throws {
+        if folderIsKnown { notes.notes[TestStore.noteID]?.folderID = FakeNotes.trashID }
+        notes.hidesFolder = !folderIsKnown
+        let server = await makeServer()
+
+        notes.answersLate = true
+        #expect(try details(of: try await failure(server, "delete_note", ["id": Self.note])) == Self.old)
+        #expect(captured(in: try await call(server, "undo")) == Self.old)
+    }
+
+    // spectra-scenario: note-undo / Write ends in an error / redo after an edit
+    @Test(arguments: writes.prefix(4))
+    func `A redo whose answer came too late is not passed over`(tool: String, arguments: [String: Value]) async throws {
+        let server = await makeServer()
+        let older = try #require(try await call(server, "create_note", ["title": "Older"])["id"] as? String)
+        _ = try await call(server, tool, arguments)
+        _ = try await call(server, "undo")
+        notes.notes[TestStore.noteID]?.title = "Edited"
+        notes.notes[TestStore.noteID]?.body = "<div>edited</div>"
+
+        notes.answersLate = true
+        let text = try await failure(server, "redo")
+        notes.answersLate = false
+        #expect(text.contains("may have been"))
+        let after = notes.notes
+
+        let first = try await call(server, "undo")
+        #expect(first["undone"] as? Bool == false)
+        #expect(notes.notes == after)
+        if tool != "move_note" {
+            let edited = ["captured_title": "Edited", "captured_body_html": "<div>edited</div>"]
+            #expect(try details(of: text) == edited)
+            #expect(captured(in: first) == edited)
+        }
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(notes.notes[older]?.folderID == FakeNotes.trashID)
     }
 
     // spectra-scenario: note-undo / Write ends in an error / nothing to write to
@@ -95,11 +142,35 @@ import Testing
         #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 1)
     }
 
-    @Test func `The title of a locked note comes with the error`() async throws {
+    // spectra-scenario: note-undo / Write ends in an error / failed write to a locked note
+    @Test(arguments: [
+        ("update_note", ["id": note, "title": "New"]),
+        ("update_note", ["id": note, "title": "New", "body_text": "x"]),
+        ("delete_note", ["id": note]),
+    ] as [(String, [String: Value])])
+    func `The title of a locked note comes with the error`(tool: String, arguments: [String: Value]) async throws {
         notes.notes[TestStore.noteID]?.locked = true
         let server = await makeServer()
         notes.writeError = FakeNotes.timedOut
-        let text = try await failure(server, "update_note", ["id": Self.note, "title": "New"])
+        let text = try await failure(server, tool, arguments)
         #expect(try details(of: text) == ["captured_title": "Groceries"])
+    }
+
+    // spectra-scenario: note-undo / Write ends in an error / nothing left to redo
+    @Test func `Nothing is left to redo after a write whose outcome is not known`() async throws {
+        let server = await makeServer()
+        _ = try await call(server, "update_note", ["id": Self.note, "title": "New"])
+        _ = try await call(server, "undo")
+
+        notes.answersLate = true
+        _ = try await failure(server, "create_note", ["title": "Other"])
+        #expect(try await call(server, "undo_history")["redo_depth"] as? Int == 0)
+    }
+
+    @Test func `A move reads the note only for the undo history`() async throws {
+        notes.readError = FakeNotes.timedOut
+        let result = try await call(await makeServer(keepsUndoHistory: false), "move_note", ["id": Self.note, "folder": "Archive"])
+        #expect((result["undo_unavailable_reason"] as? String)?.contains("--cli") == true)
+        #expect(notes.reads == 0)
     }
 }
