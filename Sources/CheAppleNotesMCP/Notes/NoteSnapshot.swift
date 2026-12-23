@@ -16,7 +16,7 @@ struct UndoUnavailable: Error {
     let reason: String
     /// The captured title and body when they were not put back. The history no
     /// longer has them, so this is the last copy.
-    var content: (title: String, bodyHTML: String)?
+    var content: UndoStack.Operation.Content?
 }
 
 /// What an undo did.
@@ -76,6 +76,11 @@ extension NotesScripting {
                 _ = try moveNote(id: id, toFolderID: fromFolderID)
             case .notCaptured(_, let reason):
                 throw UndoUnavailable(reason: reason)
+            case .outcomeUnknown(let write):
+                throw UndoUnavailable(
+                    reason: "Notes answered this change with an error, so it is not known whether it was made. undo changed nothing; look at the note. The next undo reverts the change before this one.",
+                    content: write.oldContent
+                )
             }
             return .complete
         } catch let error as NotesController.ControllerError where error.isNoSuchObject {
@@ -102,21 +107,34 @@ extension NotesScripting {
             } catch let error as NotesController.ControllerError where error.isTimeout {
                 throw UndoUnavailable(
                     reason: "Notes did not answer in time while the note was made again; look in its folder before you make it yourself",
-                    content: (title, bodyHTML)
+                    content: .init(title: title, bodyHTML: bodyHTML)
                 )
             }
         }
     }
 }
 
-private extension UndoStack.Operation {
-    /// The title and body from before the write, when both were captured.
-    var oldContent: (title: String, bodyHTML: String)? {
+extension UndoStack.Operation {
+    /// What a note contained before a write.
+    struct Content {
+        let title: String
+        /// nil for a locked note.
+        let bodyHTML: String?
+
+        /// The names that the answers of the tools have for it.
+        var fields: [String: Any] {
+            var fields = ["captured_title": title]
+            fields["captured_body_html"] = bodyHTML
+            return fields
+        }
+    }
+
+    /// The title and body from before the write, when they were captured and the write can lose them.
+    var oldContent: Content? {
         switch self {
-        case .update(_, let title, let bodyHTML?, _, _), .delete(_, let title, let bodyHTML?, _):
-            return (title, bodyHTML)
-        default:
-            return nil
+        case .update(_, let title, let bodyHTML, _, _): return .init(title: title, bodyHTML: bodyHTML)
+        case .delete(_, let title, let bodyHTML?, _): return .init(title: title, bodyHTML: bodyHTML)
+        default: return nil
         }
     }
 }

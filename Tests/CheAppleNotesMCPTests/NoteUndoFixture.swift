@@ -115,6 +115,8 @@ class FakeNotes: NotesScripting {
     var writeDelay: TimeInterval = 0
     /// Notes makes the note again, but its answer comes too late.
     var recreateTimesOut = false
+    /// Notes does what a tool asks for, but its answer comes too late.
+    var answersLate = false
 
     private func note(_ id: String) throws -> StoredNote {
         guard let note = notes[id] else { throw Self.noSuchObject }
@@ -125,6 +127,10 @@ class FakeNotes: NotesScripting {
         writes.append(call)
         if writeDelay > 0, call != "create" { Thread.sleep(forTimeInterval: writeDelay) }
         if let writeError { throw writeError }
+    }
+
+    private func answer() throws {
+        if answersLate { throw Self.timedOut }
     }
 
     private func setBody(_ body: String, of id: String) {
@@ -139,6 +145,7 @@ class FakeNotes: NotesScripting {
         let title = try note(id).title
         if let newBodyHTML { setBody(newBodyHTML, of: id) }
         notes[id]?.title = newTitle ?? title
+        try answer()
         return id
     }
 
@@ -149,6 +156,7 @@ class FakeNotes: NotesScripting {
         } else {
             notes[id]?.folderID = Self.trashID
         }
+        try answer()
     }
 
     func moveNote(id: String, toFolderName: String, account: String?) throws {
@@ -156,6 +164,7 @@ class FakeNotes: NotesScripting {
         _ = try note(id)
         guard let folder = folders.first(where: { $0.value == toFolderName }) else { throw Self.noSuchObject }
         notes[id]?.folderID = folder.key
+        try answer()
     }
 
     func moveNote(id: String, toFolderID: String) throws -> String {
@@ -212,6 +221,7 @@ class FakeNotes: NotesScripting {
         guard let folderID = folders.first(where: { $0.value == folder ?? "Inbox" })?.key else { throw Self.noSuchObject }
         let id = "x-coredata://STORE-1/ICNote/p\(100 + notes.count)"
         notes[id] = StoredNote(title: title, body: bodyHTML, folderID: folderID)
+        try answer()
         return id
     }
     func listNotesInFolder(_ folderName: String, account: String?, limit: Int?) throws -> [NotesController.ASNoteRow] { [] }
