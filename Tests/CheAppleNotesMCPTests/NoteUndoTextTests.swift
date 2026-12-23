@@ -13,7 +13,7 @@ private final class ScriptRunningNotes: FakeNotes {
         let script = NoteScriptBuilder.restoreNote(id: id, title: title, bodyHTML: bodyHTML)
             .replacingOccurrences(of: "tell application \"Notes\"", with: "tell store")
             .replacingOccurrences(of: "set n to note id \"\(id)\"", with: "set n to store")
-            .replacingOccurrences(of: "return id of n", with: "return {body of n, name of n}")
+            .replacingOccurrences(of: "return \"\(id)\"", with: "return {body of n, name of n}")
         let title = AppleScriptEscape.quote(notes[id]?.title ?? "")
         let store = "script store\n    property body : \"\"\n    property name : \(title)\nend script\n"
         let result = try NotesController().runReturningList(store + script)

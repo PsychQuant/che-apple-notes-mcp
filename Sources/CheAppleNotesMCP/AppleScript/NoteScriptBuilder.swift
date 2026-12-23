@@ -79,16 +79,17 @@ enum NoteScriptBuilder {
         case (nil, nil):
             target = "default folder of default account"
         }
-        return """
-        tell application "Notes"
-            set n to make new note with properties {name:\(AppleScriptEscape.quote(title)), body:\(AppleScriptEscape.quote(bodyHTML))} at \(target)
-            return id of n
-        end tell
-        """
+        let lines = [
+            "tell application \"Notes\"",
+            "    set n to make new note with properties {name:\(AppleScriptEscape.quote(title)), body:\(AppleScriptEscape.quote(bodyHTML))} at \(target)"
+        ] + afterFirstChange(["return id of n"]) + ["end tell"]
+        return lines.joined(separator: "\n")
     }
 
     /// The body goes first: writing it makes Notes take the title from the
     /// first line. Without a new title, the note keeps the one it has.
+    /// Does not ask for the id after the writes: when that fails, the script
+    /// fails although the note was updated.
     static func updateNote(id: String, newTitle: String?, newBodyHTML: String?) -> String {
         var lines = [
             "tell application \"Notes\"",
@@ -97,9 +98,23 @@ enum NoteScriptBuilder {
         ]
         if let html = newBodyHTML {
             lines.append("    set body of n to \(AppleScriptEscape.quote(html))")
+            lines += afterFirstChange(writeNewTitle)
+        } else {
+            lines += writeNewTitle.map { "    " + $0 }
         }
-        lines += writeNewTitle + ["    return id of n", "end tell"]
-        return lines.joined(separator: "\n")
+        return (lines + ["    return \(AppleScriptEscape.quote(id))", "end tell"]).joined(separator: "\n")
+    }
+
+    /// Error -1728 means that there is no such note or folder, so that nothing was
+    /// done. It does not mean that once a script has changed something, so from
+    /// there on the script ends in another error.
+    private static func afterFirstChange(_ lines: [String]) -> [String] {
+        ["    try"] + lines.map { "        " + $0 } + [
+            "    on error m number e",
+            "        if e is -1728 then error m & \" (error -1728 after a part of the change)\" number -2700",
+            "        error m number e",
+            "    end try"
+        ]
     }
 
     static func deleteNote(id: String) -> String {
@@ -312,14 +327,14 @@ enum NoteScriptBuilder {
             "tell application \"Notes\"",
             "    set n to make new note with properties {body:\(AppleScriptEscape.quote(bodyHTML))} at folder id \(AppleScriptEscape.quote(folderID))",
             "    set newTitle to \(AppleScriptEscape.quote(title))"
-        ] + writeNewTitle + ["    return id of n", "end tell"]
+        ] + writeNewTitle.map { "    " + $0 } + ["    return id of n", "end tell"]
         return lines.joined(separator: "\n")
     }
 
     /// Compares code points: for AppleScript `…` is equal to three dots, and a
     /// full-width letter to a half-width one, also when it is considering case.
     private static let writeNewTitle = [
-        "    set currentTitle to name of n",
-        "    if id of currentTitle is not id of newTitle then set name of n to newTitle"
+        "set currentTitle to name of n",
+        "if id of currentTitle is not id of newTitle then set name of n to newTitle"
     ]
 }
