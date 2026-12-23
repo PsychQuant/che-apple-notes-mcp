@@ -146,10 +146,10 @@ final class CheAppleNotesMCPServer {
                         "account": .object(["type": .string("string"), "description": .string("Account name filter")]),
                         "pinned": .object(["type": .string("boolean"), "description": .string("Only pinned (true) or only unpinned (false)")]),
                         "locked": .object(["type": .string("boolean"), "description": .string("Only locked / only unlocked")]),
-                        "created_after": .object(["type": .string("string"), "description": .string("ISO 8601 date (created on or after)")]),
-                        "created_before": .object(["type": .string("string"), "description": .string("ISO 8601 date (created on or before)")]),
-                        "modified_after": .object(["type": .string("string"), "description": .string("ISO 8601 date (modified on or after)")]),
-                        "modified_before": .object(["type": .string("string"), "description": .string("ISO 8601 date (modified on or before)")]),
+                        "created_after": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (created on or after)")]),
+                        "created_before": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (created on or before)")]),
+                        "modified_after": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (modified on or after)")]),
+                        "modified_before": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (modified on or before)")]),
                         "include_body": .object(["type": .string("boolean"), "description": .string("Include body_text + body_html. Default false (metadata only).")]),
                         "limit": .object(["type": .string("integer"), "description": .string("Max rows to return")]),
                         "sort": .object(["type": .string("string"), "enum": .array([.string("asc"), .string("desc")]), "description": .string("Sort by modification date (default desc)")]),
@@ -520,10 +520,10 @@ final class CheAppleNotesMCPServer {
         options.accountName = args["account"]?.stringValue
         if case .bool(let b)? = args["pinned"] { options.pinned = b }
         if case .bool(let b)? = args["locked"] { options.locked = b }
-        options.createdAfter = parseISODate(args["created_after"]?.stringValue)
-        options.createdBefore = parseISODate(args["created_before"]?.stringValue)
-        options.modifiedAfter = parseISODate(args["modified_after"]?.stringValue)
-        options.modifiedBefore = parseISODate(args["modified_before"]?.stringValue)
+        options.createdAfter = try dateFilter(args, "created_after")
+        options.createdBefore = try dateFilter(args, "created_before")
+        options.modifiedAfter = try dateFilter(args, "modified_after")
+        options.modifiedBefore = try dateFilter(args, "modified_before")
         if case .int(let n)? = args["limit"] { options.limit = n }
         if case .bool(let b)? = args["include_body"] { options.includeBody = b }
         if args["sort"]?.stringValue == "asc" { options.sortDescending = false }
@@ -1119,9 +1119,16 @@ final class CheAppleNotesMCPServer {
         return dict
     }
 
-    private func parseISODate(_ s: String?) -> Date? {
-        guard let s else { return nil }
-        return iso8601.date(from: s)
+    /// A date that cannot be read is an error: without the filter, the answer
+    /// would have the notes of every date.
+    private func dateFilter(_ args: [String: Value], _ key: String) throws -> Date? {
+        guard let text = args[key]?.stringValue else { return nil }
+        guard let date = iso8601.date(from: text) else {
+            throw NotesServerError.invalidArgument(
+                "\(key) cannot be read as a date. It needs the form 2030-01-01T00:00:00Z or 2030-01-01T00:00:00+08:00, with a time, a time zone and no fraction of a second."
+            )
+        }
+        return date
     }
 
     /// `stringValue` is nil for a list and for an object, as it is for an argument
