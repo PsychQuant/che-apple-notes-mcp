@@ -145,8 +145,8 @@ final class NotesController {
         _ = try runReturningString(NoteScriptBuilder.deleteNote(id: id))
     }
 
-    func moveNote(id: String, toFolderName: String, account: String?) throws -> String {
-        try runReturningString(NoteScriptBuilder.moveNote(
+    func moveNote(id: String, toFolderName: String, account: String?) throws {
+        _ = try runReturningString(NoteScriptBuilder.moveNote(
             id: id, toFolderName: toFolderName, account: account
         ))
     }
@@ -244,22 +244,6 @@ final class NotesController {
     func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
         try runReturningString(NoteScriptBuilder.recreateNote(
             title: title, bodyHTML: bodyHTML, folderID: folderID
-        ))
-    }
-
-    // MARK: - Batch
-
-    func createNotesBatch(_ entries: [(title: String, bodyHTML: String, folder: String?, account: String?)]) throws -> [String] {
-        try runReturningList(NoteScriptBuilder.createNotesBatch(entries: entries))
-    }
-
-    func deleteNotesBatch(_ ids: [String]) throws {
-        _ = try runReturningString(NoteScriptBuilder.deleteNotesBatch(ids: ids))
-    }
-
-    func moveNotesBatch(_ ids: [String], toFolderName: String, account: String?) throws {
-        _ = try runReturningString(NoteScriptBuilder.moveNotesBatch(
-            ids: ids, toFolderName: toFolderName, account: account
         ))
     }
 

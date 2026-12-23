@@ -111,6 +111,8 @@ enum NoteScriptBuilder {
         """
     }
 
+    /// Does not read the note after the move: when that fails, the script fails
+    /// although the note was moved.
     static func moveNote(id: String, toFolderName: String, account: String?) -> String {
         let target: String
         if let a = account {
@@ -121,7 +123,7 @@ enum NoteScriptBuilder {
         return """
         tell application "Notes"
             move note id \(AppleScriptEscape.quote(id)) to \(target)
-            return id of note id \(AppleScriptEscape.quote(id))
+            return "moved"
         end tell
         """
     }
@@ -332,59 +334,5 @@ enum NoteScriptBuilder {
             "    set currentTitle to name of n",
             "    if id of currentTitle is not id of newTitle then set name of n to newTitle"
         ]
-    }
-
-    // MARK: - Batch
-
-    static func createNotesBatch(entries: [(title: String, bodyHTML: String, folder: String?, account: String?)]) -> String {
-        var lines: [String] = []
-        lines.append("tell application \"Notes\"")
-        lines.append("    set ids to {}")
-        for e in entries {
-            let target: String
-            switch (e.folder, e.account) {
-            case (let f?, let a?):
-                target = "folder \(AppleScriptEscape.quote(f)) of account \(AppleScriptEscape.quote(a))"
-            case (let f?, nil):
-                target = "folder \(AppleScriptEscape.quote(f))"
-            case (nil, let a?):
-                target = "default folder of account \(AppleScriptEscape.quote(a))"
-            case (nil, nil):
-                target = "default folder of default account"
-            }
-            lines.append("    set n to make new note with properties {name:\(AppleScriptEscape.quote(e.title)), body:\(AppleScriptEscape.quote(e.bodyHTML))} at \(target)")
-            lines.append("    set end of ids to id of n")
-        }
-        lines.append("    return ids")
-        lines.append("end tell")
-        return lines.joined(separator: "\n")
-    }
-
-    static func deleteNotesBatch(ids: [String]) -> String {
-        var lines: [String] = []
-        lines.append("tell application \"Notes\"")
-        for id in ids {
-            lines.append("    delete note id \(AppleScriptEscape.quote(id))")
-        }
-        lines.append("    return \"deleted\"")
-        lines.append("end tell")
-        return lines.joined(separator: "\n")
-    }
-
-    static func moveNotesBatch(ids: [String], toFolderName: String, account: String?) -> String {
-        let target: String
-        if let a = account {
-            target = "folder \(AppleScriptEscape.quote(toFolderName)) of account \(AppleScriptEscape.quote(a))"
-        } else {
-            target = "folder \(AppleScriptEscape.quote(toFolderName))"
-        }
-        var lines: [String] = []
-        lines.append("tell application \"Notes\"")
-        for id in ids {
-            lines.append("    move note id \(AppleScriptEscape.quote(id)) to \(target)")
-        }
-        lines.append("    return \"moved\"")
-        lines.append("end tell")
-        return lines.joined(separator: "\n")
     }
 }

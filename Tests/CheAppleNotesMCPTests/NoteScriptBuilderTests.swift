@@ -160,33 +160,6 @@ import Testing
         #expect(s.contains("return body of note id \"note-1\""))
     }
 
-    // MARK: - Batch
-
-    @Test func createNotesBatchEmitsOnePerEntry() {
-        let entries = [
-            (title: "A", bodyHTML: "a", folder: Optional<String>.none, account: Optional<String>.none),
-            (title: "B", bodyHTML: "b", folder: Optional("F"), account: Optional<String>.none)
-        ]
-        let s = NoteScriptBuilder.createNotesBatch(entries: entries)
-        #expect(s.contains("{name:\"A\", body:\"a\"}"))
-        #expect(s.contains("{name:\"B\", body:\"b\"}"))
-        #expect(s.contains("default folder of default account"))
-        #expect(s.contains("folder \"F\""))
-    }
-
-    @Test func deleteNotesBatchLoopsOverIDs() {
-        let s = NoteScriptBuilder.deleteNotesBatch(ids: ["id1", "id2", "id3"])
-        #expect(s.contains("delete note id \"id1\""))
-        #expect(s.contains("delete note id \"id2\""))
-        #expect(s.contains("delete note id \"id3\""))
-    }
-
-    @Test func moveNotesBatchAppliesSameTarget() {
-        let s = NoteScriptBuilder.moveNotesBatch(ids: ["a", "b"], toFolderName: "Archive", account: "On My Mac")
-        #expect(s.contains("move note id \"a\" to folder \"Archive\" of account \"On My Mac\""))
-        #expect(s.contains("move note id \"b\" to folder \"Archive\" of account \"On My Mac\""))
-    }
-
     // MARK: - Share workflow helpers (#4)
 
     @Test func prepareShareNoteActivatesAndOpensShareMenu() {

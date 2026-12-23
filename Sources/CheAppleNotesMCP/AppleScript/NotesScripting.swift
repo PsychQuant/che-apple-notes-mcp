@@ -14,7 +14,7 @@ protocol NotesScripting: AnyObject {
     func createNote(title: String, bodyHTML: String, folder: String?, account: String?) throws -> String
     func updateNote(id: String, newTitle: String?, newBodyHTML: String?) throws -> String
     func deleteNote(id: String) throws
-    func moveNote(id: String, toFolderName: String, account: String?) throws -> String
+    func moveNote(id: String, toFolderName: String, account: String?) throws
     func listNotesInFolder(_ folderName: String, account: String?, limit: Int?) throws -> [NotesController.ASNoteRow]
     func getNoteBody(id: String) throws -> String
     func getNoteFull(id: String) throws -> NotesController.ASNoteFull
@@ -28,11 +28,6 @@ protocol NotesScripting: AnyObject {
     func restoreNote(id: String, title: String, bodyHTML: String?) throws
     /// Makes a note from a body that `getNoteFull` returned. Returns its id.
     func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String
-
-    // Batch
-    func createNotesBatch(_ entries: [(title: String, bodyHTML: String, folder: String?, account: String?)]) throws -> [String]
-    func deleteNotesBatch(_ ids: [String]) throws
-    func moveNotesBatch(_ ids: [String], toFolderName: String, account: String?) throws
 
     // Share workflow
     func prepareShareNote(id: String) throws

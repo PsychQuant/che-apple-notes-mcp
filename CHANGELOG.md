@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `update_note` in an MCP call with a null body no longer empties the note. (#10)
 - `undo` of `create_note` no longer deletes a note that is already in Recently Deleted, which would remove it permanently, and a `redo` that is refused or ends in an error adds no step to undo and leaves nothing to redo. (#10)
 - `redo` of `delete_note` no longer deletes a note that is already in Recently Deleted, which removed it permanently. It answers `redone: false` with a `reason`, also when Notes does not tell the folder of the note. (#18)
+- `delete_notes_batch` no longer deletes a note that is already in Recently Deleted. A batch that stopped at an error could be called again, and that removed the notes it had deleted before permanently. Such a note stays there, and the answer names it in `already_in_recently_deleted`. (#21)
+- `create_notes_batch`, `move_notes_batch` and `delete_notes_batch` say what was done when they stop at an error: which items were done, which one failed and which were not tried. (#21)
+- `move_note` and `move_notes_batch` no longer read a note after they moved it. When that read failed, a note that was moved was reported as not moved. (#21)
+- Notes that `create_notes_batch` made before it stopped at an error can be undone. They were not in the undo history, so `undo` reverted an older write. (#21)
 - Long texts can be written: a body of about 4,500 lines or more made AppleScript stop with "Stack overflow". (#10)
 - A quotation mark followed by a combining mark is escaped. It ended the text early, and the rest was read as AppleScript. (#10)
 
