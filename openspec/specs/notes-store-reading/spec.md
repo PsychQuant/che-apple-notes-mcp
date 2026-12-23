@@ -266,7 +266,7 @@ The read tools give `created_at` and `modified_at` without the fraction of a sec
 ---
 ### Requirement: Folder tools SHALL accept the id that list_folders gives
 
-The `id` that `list_folders` gives from the store is the identifier that the store has for the folder. Notes does not know it. `update_folder`, `delete_folder` and `prepare_share_folder` SHALL accept this id, and SHALL hand the store-form id `x-coredata://<store UUID>/ICFolder/p<PK>` of the folder to Notes. When no folder that `list_folders` lists has the id, the answer SHALL be an error with `folder not found`. When more than one has it, the answer SHALL be an error with the store-form id and the account of each of them. In both cases Notes SHALL NOT get anything. An `x-coredata` id SHALL be handed over as it is, because `create_folder` gives this form, and accounts outside iCloud have other stores and entity names. Without a readable store, any other id SHALL be refused with the Full Disk Access message. The answer of a tool has the id that was given. When the store does not tell its own UUID, there is no store-form id: the id of one folder SHALL be handed over as it is, and the error for several folders SHALL have their accounts only.
+The `id` that `list_folders` gives from the store is the identifier that the store has for the folder. Notes does not know it. `update_folder`, `delete_folder` and `prepare_share_folder` SHALL accept this id, and SHALL hand the store-form id `x-coredata://<store UUID>/ICFolder/p<PK>` of the folder to Notes. When no folder that `list_folders` lists has the id, the answer SHALL be an error with `folder not found`. When more than one has it, the answer SHALL be an error with the store-form id and the account of each of them. In both cases Notes SHALL NOT get anything. An `x-coredata` id SHALL be handed over as it is, because `create_folder` gives this form, and accounts outside iCloud have other stores and entity names. Without the permission to read the store, any other id SHALL be refused with the Full Disk Access message. The answer of a tool has the id that was given. When the store does not tell its own UUID, there is no store-form id: the id of one folder SHALL be handed over as it is, and the error for several folders SHALL have their accounts only.
 
 #### Scenario: Folder is named by an id
 
@@ -357,7 +357,7 @@ When the server has no store, Notes looks for the name, and it does not tell upp
 ---
 ### Requirement: A store that cannot be opened SHALL be tried again
 
-The server SHALL open the store when a call first needs it, and keep it open. When that fails, the next call that needs the store SHALL try again. Only a missing permission to read the file, which is what the server has without Full Disk Access, leads to the lists from Notes and to the Full Disk Access message. Any other failure, for example a store that is locked, damaged or not there, SHALL be an error with the code and the message of SQLite, and SHALL NOT mention Full Disk Access. When a tool has to look an id up before a change, as for the id of a note, Notes SHALL NOT get anything then. A change that needs no lookup SHALL NOT need the store. `--setup` SHALL tell a missing permission from another failure and give the reason of the latter.
+The server SHALL open the store when a call first needs it, and keep it open. When that fails, the next call that needs the store SHALL try again. Only a missing permission to read the file, which is what the server has without Full Disk Access, leads to the lists from Notes and to the Full Disk Access message. Where this specification says that a server has no store, it is this permission that is missing. Any other failure, for example a store that is locked, damaged or not there, SHALL be an error with the code and the message of SQLite, and SHALL NOT mention Full Disk Access. When a tool has to look an id up before a change, as for the id of a note, Notes SHALL NOT get anything then. A change that needs no lookup SHALL NOT need the store. `--setup` SHALL tell a missing permission from another failure and give the reason of the latter.
 
 #### Scenario: Store cannot be opened
 
@@ -382,11 +382,24 @@ The server SHALL open the store when a call first needs it, and keep it open. Wh
 - **WHEN** `list_folders` and `search_notes` are called, and `search_notes` again after the file can be read
 - **THEN** the list comes from Notes, the first search is the error that names Full Disk Access, and the second one answers from the store
 
-##### Example: file that is missing or no store
+##### Example: file that is missing or no database
 
 - **GIVEN** a server whose store file does not exist, and one whose file is not a database
 - **WHEN** `list_folders` and `search_notes` are called
 - **THEN** the error has `sqlite code 14: unable to open database file` for the first and `code 26): file is not a database` for the second, and `--setup` has the same reason
+
+##### Example: what a code of SQLite means
+
+- **GIVEN** a store file that this program can read, the same file with a mode that forbids it, and a path without a file
+- **WHEN** SQLite gives the code of a row for it
+- **THEN** the permission counts as missing or not
+
+| Code | File | Permission is missing |
+| ---- | ---- | --------------------- |
+| `SQLITE_AUTH`, `SQLITE_PERM` | any | yes |
+| `SQLITE_CANTOPEN` | with a mode that forbids it | yes |
+| `SQLITE_CANTOPEN` | one that can be read, or none | no |
+| `SQLITE_BUSY`, `SQLITE_CORRUPT`, `SQLITE_NOTADB` | any | no |
 
 ##### Example: write that needs no lookup
 

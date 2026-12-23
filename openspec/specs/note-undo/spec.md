@@ -15,7 +15,7 @@ Defines which note identifiers the tools accept and what `undo` restores after `
 
 ### Requirement: Note tools SHALL accept the ids that the read tools return
 
-The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` return SHALL be the store-form id, or the note UUID when the store does not tell its own UUID. `get_note`, `update_note`, `delete_note`, `move_note`, `prepare_share_note`, `move_notes_batch` and `delete_notes_batch` SHALL accept a store-form id, a note UUID, and an account-form id whose account owns the note with that PK, and SHALL hand the store-form id to Notes. An `x-coredata` id that is none of these SHALL be handed to Notes unchanged, because accounts outside iCloud use other stores and entity names. `get_share_metadata` SHALL accept the same forms for a note in the store. The batch tools SHALL hand each note to Notes once, however often and in whatever form it is named, because deleting a note a second time removes it permanently. Notes takes an id in any letter case, so two ids that would reach Notes and differ only in letter case SHALL count as one. An id of a folder or an account SHALL be rejected before anything is written, also when something follows its PK and in any letter case. The tools that hand an id to Notes SHALL reject one that has a character outside printable ASCII the same way: no id of Notes has one, and AppleScript leaves some of them out, so that Notes would get another id than the one that was checked. Without a readable store, a UUID SHALL be rejected with the Full Disk Access message.
+The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` return SHALL be the store-form id, or the note UUID when the store does not tell its own UUID. `get_note`, `update_note`, `delete_note`, `move_note`, `prepare_share_note`, `move_notes_batch` and `delete_notes_batch` SHALL accept a store-form id, a note UUID, and an account-form id whose account owns the note with that PK, and SHALL hand the store-form id to Notes. An `x-coredata` id that is none of these SHALL be handed to Notes unchanged, because accounts outside iCloud use other stores and entity names. `get_share_metadata` SHALL accept the same forms for a note in the store. The batch tools SHALL hand each note to Notes once, however often and in whatever form it is named, because deleting a note a second time removes it permanently. Notes takes an id in any letter case, so two ids that would reach Notes and differ only in letter case SHALL count as one. An id of a folder or an account SHALL be rejected before anything is written, also when something follows its PK and in any letter case. The tools that hand an id to Notes SHALL reject one that has a character outside printable ASCII the same way: no id of Notes has one, and AppleScript leaves some of them out, so that Notes would get another id than the one that was checked. Without the permission to read the store, a UUID SHALL be rejected with the Full Disk Access message.
 
 #### Scenario: Id from a list is used for a write
 
@@ -497,19 +497,19 @@ When the answer of `get_note` comes from AppleScript, `folder` SHALL be the fold
 
 ##### Example: locked note without the store
 
-- **GIVEN** no readable store, and Notes reports note PK 3 as password protected
+- **GIVEN** no permission to read the store, and Notes reports note PK 3 as password protected
 - **WHEN** `get_note` is called with `x-coredata://STORE-1/ICNote/p3`
 - **THEN** the answer has `locked: true`, the title, and neither `body_html` nor `body_text`
 
 ##### Example: folder cannot be read
 
-- **GIVEN** no readable store, and a Notes that answers the question for the folder of note PK 3 with error -1728
+- **GIVEN** no permission to read the store, and a Notes that answers the question for the folder of note PK 3 with error -1728
 - **WHEN** `get_note` is called with `x-coredata://STORE-1/ICNote/p3`
 - **THEN** the answer has the title, and `folder` and `account` are empty
 
 ##### Example: body with a tab
 
-- **GIVEN** no readable store, and note PK 3 with a tab in its body
+- **GIVEN** no permission to read the store, and note PK 3 with a tab in its body
 - **WHEN** `get_note` is called with `x-coredata://STORE-1/ICNote/p3`
 - **THEN** the answer has `locked: false` and the body with its tab
 
