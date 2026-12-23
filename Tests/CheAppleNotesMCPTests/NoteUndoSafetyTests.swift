@@ -399,6 +399,49 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(notes.notes.count == 1)
     }
 
+    /// Deletes the note, moves it out of Recently Deleted to `folder`, deletes it
+    /// again, and takes it out of Recently Deleted.
+    private func deleteTwice(_ server: CheAppleNotesMCPServer, folder: String) async throws {
+        let id = Value.string(TestStore.noteID)
+        _ = try await call(server, "delete_note", ["id": id])
+        _ = try await call(server, "move_note", ["id": id, "folder": .string(folder)])
+        _ = try await call(server, "delete_note", ["id": id])
+        notes.notes[TestStore.noteID] = nil
+    }
+
+    // spectra-scenario: note-undo / Undo meets an error / older delete after a new note that may be there
+    @Test(arguments: [-1712, -609])
+    func `An older delete does not make a note again that may be there`(number: Int) async throws {
+        let server = await makeServer()
+        try await deleteTwice(server, folder: "Inbox")
+        notes.recreateError = NotesController.ControllerError.executionFailed(number: number, message: "no answer")
+        #expect(try await call(server, "undo")["undone"] as? Bool == false)
+        notes.recreateError = nil
+        #expect(try await call(server, "undo")["undone"] as? Bool == false)
+
+        let last = try await call(server, "undo")
+        #expect(last["undone"] as? Bool == false)
+        #expect((last["reason"] as? String)?.contains("may have made the note again") == true)
+        #expect(last["captured_title"] as? String == "Groceries")
+        #expect(last["captured_body_html"] as? String == "<div>Groceries</div><div>milk</div>")
+        #expect(notes.notes.count == 1)
+        #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 0)
+    }
+
+    // spectra-scenario: note-undo / Undo meets an error / older delete after a new note that was not made
+    @Test func `An older delete still makes a note again that was not made`() async throws {
+        let server = await makeServer()
+        try await deleteTwice(server, folder: "Archive")
+        notes.folders[TestStore.archiveID] = nil
+        #expect(try await call(server, "undo")["undone"] as? Bool == false)
+        #expect(try await call(server, "undo")["undone"] as? Bool == false)
+
+        let last = try await call(server, "undo")
+        #expect(last["undone"] as? Bool == true)
+        #expect(last["restored_as"] != nil)
+        #expect(notes.notes.values.map(\.folderID) == [TestStore.inboxID])
+    }
+
     // MARK: - get_note without the store
 
     // spectra-scenario: note-undo / Store is not readable / locked note without the store
