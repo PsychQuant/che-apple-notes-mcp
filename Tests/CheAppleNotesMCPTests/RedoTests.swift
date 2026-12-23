@@ -42,7 +42,6 @@ import Testing
 
         let redone = try await call(server, "redo")
         #expect(redone["redone"] as? Bool == true)
-        #expect(redone["undo_available"] as? Bool == true)
         #expect(notes.notes[TestStore.noteID] != Self.edited)
         #expect(try await call(server, "undo")["undone"] as? Bool == true)
         #expect(notes.notes[TestStore.noteID] == Self.edited)
@@ -75,24 +74,41 @@ import Testing
         #expect(titles == ["One", "Two", "One", "Groceries"])
     }
 
-    // spectra-scenario: note-undo / Earlier state is not captured / capture fails before a redo
-    @Test(arguments: [writes[0], writes[2], writes[4]])
-    func `Redo and undo say when the state before the redo was not captured`(
-        tool: String, arguments: [String: Value]
-    ) async throws {
+    // spectra-scenario: note-undo / Redo would lose what the note is like / state before a redo is not known
+    @Test(arguments: writes)
+    func `A redo does nothing when Notes cannot be asked first`(tool: String, arguments: [String: Value]) async throws {
         let server = try await serverWithRedo(of: tool, arguments)
         notes.notes[TestStore.noteID] = Self.edited
+        let writes = notes.writes
         notes.readError = FakeNotes.timedOut
-        let redone = try await call(server, "redo")
+        await #expect(throws: NotesController.ControllerError.self) { _ = try await call(server, "redo") }
         notes.readError = nil
-        #expect(redone["redone"] as? Bool == true)
-        #expect(redone["undo_available"] as? Bool == false)
-        #expect((redone["undo_unavailable_reason"] as? String)?.isEmpty == false)
-        let after = notes.notes
-        #expect(after[TestStore.noteID] != Self.edited)
+        try await expectNothingRedone(on: server, after: writes)
+    }
 
-        #expect(try await call(server, "undo")["undone"] as? Bool == false)
-        #expect(notes.notes == after)
+    // spectra-scenario: note-undo / Redo would lose what the note is like / note was locked, or its folder is not known
+    @Test(arguments: [(writes[1], true), (writes[2], true), (writes[3], false), (writes[4], false)])
+    func `A redo that undo could not revert is refused`(
+        write: (tool: String, arguments: [String: Value]), isLocked: Bool
+    ) async throws {
+        let server = try await serverWithRedo(of: write.tool, write.arguments)
+        notes.notes[TestStore.noteID] = Self.edited
+        notes.notes[TestStore.noteID]?.locked = isLocked
+        notes.hidesFolder = !isLocked
+        let writes = notes.writes
+        let answer = try await call(server, "redo")
+        #expect(answer["redone"] as? Bool == false)
+        #expect((answer["reason"] as? String)?.contains("Nothing was changed") == true)
+        notes.notes[TestStore.noteID]?.locked = false
+        try await expectNothingRedone(on: server, after: writes)
+    }
+
+    private func expectNothingRedone(on server: CheAppleNotesMCPServer, after writes: [String]) async throws {
+        #expect(notes.writes == writes)
+        #expect(notes.notes[TestStore.noteID] == Self.edited)
+        let history = try await call(server, "undo_history")
+        #expect(history["undo_depth"] as? Int == 0)
+        #expect(history["redo_depth"] as? Int == 0)
     }
 
     // spectra-scenario: note-undo / Content of a locked note is not captured / note was locked before a redo
@@ -100,7 +116,7 @@ import Testing
         let server = try await serverWithRedo(of: "delete_note", [:])
         notes.notes[TestStore.noteID]?.locked = true
         let redone = try await call(server, "redo")
-        #expect(redone["undo_available"] as? Bool == true)
+        #expect(redone["redone"] as? Bool == true)
         #expect((redone["undo_limit"] as? String)?.contains("Recently Deleted") == true)
     }
 }

@@ -27,6 +27,14 @@ final class UndoStack {
         /// `old` is what the note contained just before, when the write can lose it.
         case outcomeUnknown(description: String, old: NoteContent?)
 
+        /// The note that the operation is about; nil when it holds no more than a description.
+        var noteID: String? {
+            switch self {
+            case .create(let id), .update(let id, _, _, _, _), .delete(let id, _, _, _), .move(let id, _, _, _): return id
+            case .notCaptured, .outcomeUnknown: return nil
+            }
+        }
+
         var humanDescription: String {
             switch self {
             case .create(let id): return "created note \(id)"

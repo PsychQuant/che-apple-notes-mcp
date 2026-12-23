@@ -358,7 +358,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "redo",
-                description: "Redo the most recently undone operation. The next undo restores the note as it was just before the redo; the result says whether it can (undo_available). The redo of a delete is refused when the note is already in Recently Deleted, or when Notes does not tell its folder, because deleting it there would be permanent. After an error, or a redo that is refused, there is nothing left to redo.",
+                description: "Redo the most recently undone operation. The next undo restores the note as it was just before the redo. When Notes does not tell what that is, nothing is changed: redone is false with a reason, or the call is an error. The redo of a delete is also refused when the note is already in Recently Deleted, because deleting it there would be permanent. After an error, or a redo that is refused, there is nothing left to redo.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])
@@ -785,11 +785,6 @@ final class CheAppleNotesMCPServer {
     /// Record a write that worked, and tell the caller whether undo can revert it.
     private func finishWrite(_ operation: UndoStack.Operation, result: [String: Any]) -> String {
         undoStack.record(operation)
-        return answer(operation, result: result)
-    }
-
-    /// The answer to a write that worked, with what undo can do about it.
-    private func answer(_ operation: UndoStack.Operation, result: [String: Any]) -> String {
         sqlite?.checkpoint()
         var unavailable: String?
         if case .notCaptured(_, let reason) = operation { unavailable = reason }
@@ -1009,7 +1004,7 @@ final class CheAppleNotesMCPServer {
         guard let op = undoStack.popForRedo() else {
             return jsonify(["redone": false, "reason": "stack empty"] as [String: Any])
         }
-        // A redo is a write of its own: undo restores what the note is like now.
+        // A redo is a write of its own: undo has to restore what the note is like now.
         let redone: UndoStack.Operation
         do {
             switch op {
@@ -1018,39 +1013,46 @@ final class CheAppleNotesMCPServer {
                 undoStack.abandonRedo()
                 return jsonify(["redone": false, "reason": "create redo requires new create call", "id": id] as [String: Any])
             case .update(let id, _, _, let newTitle, let newBodyHTML):
-                let before = readBeforeWrite(id)
-                redone = updateOperation(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML, before: before)
-                _ = try change(op.humanDescription, old: before) {
-                    try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
+                let before = try applescript.snapshot(of: id)
+                redone = updateOperation(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML, before: .success(before))
+                try changeAgain(redone, old: before) {
+                    _ = try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
                 }
             case .delete(let id, _, _, _):
-                // Deleting a note that is in Recently Deleted already removes it for good.
                 let before = try applescript.snapshot(of: id)
-                let isGone = before.isInRecentlyDeleted
-                guard isGone == false else {
-                    undoStack.abandonRedo()
-                    let reason = isGone == nil
-                        ? "Notes did not say which folder the note is in. Nothing was deleted, because that could be permanent."
-                        : "the note is already in Recently Deleted, and deleting it there would be permanent"
-                    return jsonify(["redone": false, "reason": reason, "id": id] as [String: Any])
-                }
                 redone = deleteOperation(id: id, before: .success(before))
-                try change(op.humanDescription, old: .success(before)) { try applescript.deleteNote(id: id) }
+                try changeAgain(redone, old: before) { try applescript.deleteNote(id: id) }
             case .move(let id, _, let toFolder, let account):
-                redone = moveOperation(id: id, toFolder: toFolder, account: account, before: readBeforeWrite(id))
-                try change(op.humanDescription, old: nil) {
+                let before = try applescript.snapshot(of: id)
+                redone = moveOperation(id: id, toFolder: toFolder, account: account, before: .success(before))
+                try changeAgain(redone, old: nil) {
                     try applescript.moveNote(id: id, toFolderName: toFolder, account: account)
                 }
             case .notCaptured, .outcomeUnknown:
                 // Never undone, so it never reaches the redo stack.
                 return jsonify(["redone": false, "reason": op.humanDescription] as [String: Any])
             }
+        } catch let error as UndoUnavailable {
+            undoStack.abandonRedo()
+            return jsonify(["redone": false, "reason": error.reason, "id": op.noteID ?? ""] as [String: Any])
         } catch {
             undoStack.abandonRedo()
             throw error
         }
         undoStack.completeRedo(redone)
-        return answer(redone, result: ["redone": true, "operation": op.humanDescription])
+        sqlite?.checkpoint()
+        var result: [String: Any] = ["redone": true, "operation": op.humanDescription]
+        result["undo_limit"] = redone.undoLimit
+        return jsonify(result)
+    }
+
+    /// Ask Notes for a change again, but only when undo could revert it. The
+    /// delete of a note in Recently Deleted, which is permanent, is refused too.
+    private func changeAgain(_ operation: UndoStack.Operation, old: NoteSnapshot?, _ write: () throws -> Void) throws {
+        if case .notCaptured(_, let reason) = operation {
+            throw UndoUnavailable(reason: "\(reason). Nothing was changed, because undo could not bring back what the note is like now.")
+        }
+        try change(operation.humanDescription, old: old.map { .success($0) }, write)
     }
 
     private func handleUndoHistory() -> String {
