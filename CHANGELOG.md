@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `create_notes_batch`, `move_notes_batch` and `delete_notes_batch` say what was done when they stop at an error: which items were done, which one failed and which were not tried. (#21)
 - `move_note` and `move_notes_batch` no longer read a note after they moved it. When that read failed, a note that was moved was reported as not moved. (#21)
 - Notes that `create_notes_batch` made before it stopped at an error can be undone. They were not in the undo history, so `undo` reverted an older write. (#21)
+- `list_folders`, and `list_notes` with `folder`, work on macOS 27.4. They failed with `no such column: f.ZISHIDDENNOTECONTAINER`, because the Notes store no longer has that column. Without it, `is_hidden` is `false` for every folder. (#12)
 - Long texts can be written: a body of about 4,500 lines or more made AppleScript stop with "Stack overflow". (#10)
 - A quotation mark followed by a combining mark is escaped. It ended the text early, and the rest was read as AppleScript. (#10)
 

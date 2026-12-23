@@ -1,0 +1,79 @@
+import Foundation
+import MCP
+import SQLite3
+import Testing
+@testable import CheAppleNotesMCP
+
+/// `list_folders`, and `list_notes` with `folder`, on stores with and without
+/// the column that marks hidden folders. macOS 27.4 does not have it (#12).
+@Suite struct FolderListingTests {
+    private let directory: TemporaryDirectory
+
+    init() throws {
+        directory = try TemporaryDirectory()
+    }
+
+    /// The folder store of `openspec/specs/notes-store-reading/spec.md`, made
+    /// from the test store of the note-undo tests.
+    private func makeServer(hiddenColumn: Bool = false) async throws -> CheAppleNotesMCPServer {
+        _ = try TestStore.makeReader(in: directory)
+        let url = directory.url.appendingPathComponent("NoteStore.sqlite")
+        var statements = [
+            "ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZPARENT INTEGER",
+            "ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZSORTORDER INTEGER",
+            "UPDATE ZICCLOUDSYNCINGOBJECT SET ZPARENT = 2, ZSERVERSHAREDATA = X'01' WHERE Z_PK = 4"
+        ]
+        if hiddenColumn {
+            statements.append("ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZISHIDDENNOTECONTAINER INTEGER")
+            statements.append("UPDATE ZICCLOUDSYNCINGOBJECT SET ZISHIDDENNOTECONTAINER = 1 WHERE Z_PK = 4")
+        }
+        var db: OpaquePointer?
+        try #require(sqlite3_open(url.path, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        for sql in statements {
+            try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "\(String(cString: sqlite3_errmsg(db)))")
+        }
+        return await CheAppleNotesMCPServer(sqlite: try NotesStoreReader(at: url))
+    }
+
+    /// The items of the answer, by title.
+    private func call(
+        _ tool: String, _ arguments: [String: Value] = [:], on server: CheAppleNotesMCPServer
+    ) async throws -> [String: [String: Any]] {
+        let answer = try await server.executeToolCall(name: tool, arguments: arguments)
+        let items = try #require(try JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [[String: Any]])
+        return Dictionary(uniqueKeysWithValues: items.map { ($0["title"] as? String ?? "", $0) })
+    }
+
+    // spectra-scenario: notes-store-reading / Store does not have the column / folders without the column
+    @Test func listFoldersWorksWithoutTheHiddenColumn() async throws {
+        let folders = try await call("list_folders", on: makeServer())
+        #expect(Set(folders.keys) == ["Inbox", "Archive"])
+        #expect(folders["Archive"]?["parent_pk"] as? Int == 2)
+        for folder in folders.values {
+            #expect(folder["account_name"] as? String == "Home")
+            #expect(folder["is_hidden"] as? Bool == false)
+        }
+    }
+
+    // spectra-scenario: notes-store-reading / Store does not have the column / shared filter without the column
+    @Test(arguments: [(true, "Archive"), (false, "Inbox")])
+    func sharedFilterWorksWithoutTheHiddenColumn(shared: Bool, title: String) async throws {
+        let folders = try await call("list_folders", ["shared": .bool(shared)], on: makeServer())
+        #expect(Array(folders.keys) == [title])
+    }
+
+    // spectra-scenario: notes-store-reading / Store does not have the column / notes of a named folder without the column
+    @Test(arguments: [("Inbox", ["Groceries"]), ("Archive", [])])
+    func listNotesFindsTheFolderWithoutTheHiddenColumn(folder: String, titles: [String]) async throws {
+        let notes = try await call("list_notes", ["folder": .string(folder)], on: makeServer())
+        #expect(Array(notes.keys) == titles)
+    }
+
+    // spectra-scenario: notes-store-reading / Store has the column / hidden folder with the column
+    @Test func listFoldersReportsAHiddenFolder() async throws {
+        let folders = try await call("list_folders", on: makeServer(hiddenColumn: true))
+        #expect(folders["Archive"]?["is_hidden"] as? Bool == true)
+        #expect(folders["Inbox"]?["is_hidden"] as? Bool == false)
+    }
+}

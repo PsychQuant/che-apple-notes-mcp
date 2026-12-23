@@ -114,7 +114,9 @@ final class NotesStoreReader {
         // between them without relying on a string-search anchor. If
         // SQLQueries.listFolders ever drifts from this composition, the
         // listFoldersIsComposableFromBaseAndOrderSuffix test catches it.
-        var sql = SQLQueries.listFoldersBase
+        var sql = lacksHiddenFolderColumn
+            ? SQLQueries.listFoldersBaseWithoutHiddenColumn
+            : SQLQueries.listFoldersBase
         if let sharedOnly {
             let sharedPredicate = sharedOnly
                 ? "(f.ZSERVERSHAREDATA IS NOT NULL OR f.ZZONEOWNERNAME IS NOT NULL)"
@@ -150,6 +152,14 @@ final class NotesStoreReader {
             ))
         }
         return results
+    }
+
+    /// SQLITE_ERROR is SQLite's answer for a column that is not there. With any
+    /// other error the query that names the column runs and reports it.
+    private var lacksHiddenFolderColumn: Bool {
+        sqlite3_table_column_metadata(
+            db, nil, "ZICCLOUDSYNCINGOBJECT", SQLQueries.hiddenFolderColumn, nil, nil, nil, nil, nil
+        ) == SQLITE_ERROR
     }
 
     // MARK: - Notes
