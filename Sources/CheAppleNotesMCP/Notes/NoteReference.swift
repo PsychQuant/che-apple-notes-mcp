@@ -39,11 +39,13 @@ enum NoteReference: Equatable {
 }
 
 /// Turns the id a caller gives into the id that Notes accepts.
-struct NoteIDResolver {
-    /// Asked only for an id that has to be looked up.
-    private let store: () throws -> NotesStoreReader?
+final class NoteIDResolver {
+    private let ask: () throws -> NotesStoreReader?
+    /// Asked only for an id that has to be looked up, and once for all ids of a
+    /// batch: two forms of one id must not be judged with and without the store.
+    private lazy var store = Result { try ask() }
 
-    init(store: @autoclosure @escaping () throws -> NotesStoreReader?) { self.store = store }
+    init(store: @autoclosure @escaping () throws -> NotesStoreReader?) { ask = store }
 
     /// - Returns: the store-form id. An `x-coredata` id that the store does not
     ///   know as one of its notes is returned unchanged: accounts outside iCloud
@@ -60,7 +62,7 @@ struct NoteIDResolver {
         }
         switch reference {
         case .uuid:
-            guard let store = try store() else {
+            guard let store = try store.get() else {
                 throw NotesServerError.featureRequiresSQLite("note lookup by UUID")
             }
             guard let note = try store.getNote(identifier: id, includeBody: false) else {
@@ -68,7 +70,7 @@ struct NoteIDResolver {
             }
             return note.appleScriptID
         case .coreData(let host, _, _):
-            guard let store = try store(), host != store.storeUUID else { return id }
+            guard let store = try store.get(), host != store.storeUUID else { return id }
             // The id goes to Notes as it is only when the store was read and does
             // not have the note. After a read that failed nobody knows that, and
             // a batch would change its first notes before Notes refuses this one.

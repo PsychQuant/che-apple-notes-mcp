@@ -31,15 +31,15 @@ final class NotesStoreReader {
             try loadEntityIDs()
             storeUUID = try loadStoreUUID()
         } catch {
-            throw lacksPermission() ? NotesSQLiteError.fullDiskAccessDenied : error
+            throw Self.isMissingPermission(code: sqlite3_errcode(db), path: path) ? NotesSQLiteError.fullDiskAccessDenied : error
         }
     }
 
-    /// Whether the last call on `db` failed because this program may not read
-    /// the file. macOS makes SQLite say `SQLITE_AUTH` without Full Disk Access.
-    /// The mode of the file gives `SQLITE_CANTOPEN`, as a missing file does.
-    private func lacksPermission() -> Bool {
-        switch sqlite3_errcode(db) {
+    /// Whether SQLite gave this code because this program may not read the file.
+    /// macOS makes SQLite say `SQLITE_AUTH` without Full Disk Access. The mode of
+    /// the file gives `SQLITE_CANTOPEN`, as a missing file does.
+    static func isMissingPermission(code: Int32, path: String) -> Bool {
+        switch code {
         case SQLITE_AUTH, SQLITE_PERM: return true
         case SQLITE_CANTOPEN: return access(path, R_OK) != 0 && [EACCES, EPERM].contains(errno)
         default: return false

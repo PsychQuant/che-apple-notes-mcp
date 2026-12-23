@@ -93,7 +93,7 @@ import Testing
         #expect(Capabilities.probeSQLiteAccess(at: url) == .granted)
     }
 
-    // spectra-scenario: notes-store-reading / Store cannot be opened / file that is missing or no store
+    // spectra-scenario: notes-store-reading / Store cannot be opened / file that is missing or no database
     @Test(arguments: [nil, String(repeating: "no store ", count: 200)])
     func anyOtherFailureIsReportedWithItsReason(content: String?) async throws {
         try FileManager.default.removeItem(at: url)
@@ -118,6 +118,37 @@ import Testing
             )
         }
         #expect(notes.writes.count == 2)
+    }
+
+    // spectra-scenario: notes-store-reading / Store cannot be opened / what a code of SQLite means
+    @Test func onlyTheCodesOfARefusedFileMeanAMissingPermission() throws {
+        let missing = directory.url.appendingPathComponent("missing").path
+        for code in [SQLITE_AUTH, SQLITE_PERM] {
+            #expect(NotesStoreReader.isMissingPermission(code: code, path: url.path))
+        }
+        for code in [SQLITE_BUSY, SQLITE_NOTADB, SQLITE_CORRUPT, SQLITE_CANTOPEN] {
+            #expect(!NotesStoreReader.isMissingPermission(code: code, path: url.path))
+        }
+        #expect(!NotesStoreReader.isMissingPermission(code: SQLITE_CANTOPEN, path: missing))
+        try setMode(0o000)
+        #expect(NotesStoreReader.isMissingPermission(code: SQLITE_CANTOPEN, path: url.path))
+    }
+
+    /// The old id and the UUID of one note. Judged apart, they would be two notes.
+    @Test func aBatchAsksForTheStoreOnce() async throws {
+        let url = self.url
+        nonisolated(unsafe) var attempts = 0
+        let server = await CheAppleNotesMCPServer(store: NotesStore(open: {
+            attempts += 1
+            if attempts == 1 { throw NotesSQLiteError.fullDiskAccessDenied }
+            return try NotesStoreReader(at: url)
+        }), notes: notes)
+        let arguments: [String: Value] = ["ids": ["x-coredata://ACCT-1/ICNote/p3", "NOTE-3"], "folder": "Archive"]
+        #expect(await message("move_notes_batch", arguments, on: server).contains("Full Disk Access"))
+        #expect(attempts == 1)
+        #expect(notes.writes.isEmpty)
+        _ = try await server.executeToolCall(name: "move_notes_batch", arguments: arguments)
+        #expect(notes.writes.count == 1)
     }
 
     /// `list_notes` with `folder` would list every note if it filtered without the store and then read it.
