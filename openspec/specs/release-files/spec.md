@@ -51,6 +51,24 @@ The script SHALL NOT change the version, make a tag, or publish anything.
 - **WHEN** the step `pack` runs with a program that is signed and not notarized
 - **THEN** it ends in an error, and `dist/` has neither a `.sha256` nor a `.mcpb`
 
+##### Example: answer of Apple
+
+- **GIVEN** a signed program
+- **WHEN** the step `notarize` runs, and Apple answers `Accepted`; or it answers `Invalid`; or it answers `Accepted` and `codesign` or `spctl` does not find the program notarized
+- **THEN** the step works in the first case only
+
+##### Example: nothing is packed
+
+- **GIVEN** a signed program that `codesign` or `spctl` does not find notarized, and the `.sha256` and the `.mcpb` of an older program
+- **WHEN** the step `pack` runs
+- **THEN** it ends in an error, and only the program is in `dist/`
+
+##### Example: program that is notarized
+
+- **GIVEN** the same files, and a program that both find notarized
+- **WHEN** the step `pack` runs
+- **THEN** the `.sha256` has the hash of the program and nothing else, and the `.mcpb` is a new package
+
 ---
 ### Requirement: A step SHALL stop when something is missing
 
