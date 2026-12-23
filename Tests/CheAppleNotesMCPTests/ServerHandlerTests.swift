@@ -17,6 +17,7 @@ import MCP
     /// `requires Full Disk Access`.
     private let fdaRequiredSubstring = "requires Full Disk Access"
 
+    // spectra-scenario: apple-notes-sharing-metadata / Tool errors with clear message when SQLite unavailable
     @Test(arguments: ["00000000-0000-0000-0000-000000000000", "x-coredata://STORE-1/ICNote/p3"])
     func getShareMetadataThrowsFeatureRequiresSQLiteWhenSqliteUnavailable(identifier: String) async throws {
         // Finding 10 regression guard: spec R4 scenario — "Tool errors with

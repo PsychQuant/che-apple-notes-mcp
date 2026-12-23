@@ -1,0 +1,37 @@
+import Foundation
+
+/// The Notes store of a server. It is opened when a call first needs it, and
+/// stays open. After a failure the next call tries again: a store that is
+/// locked for a moment is not a store without permission.
+final class NotesStore {
+    private let open: () throws -> NotesStoreReader?
+    /// Calls overlap, and only one of them may open the store.
+    private let lock = NSLock()
+    private var opened: NotesStoreReader?
+
+    init(open: @escaping () throws -> NotesStoreReader? = { try NotesStoreReader() }) {
+        self.open = open
+    }
+
+    /// - Returns: nil only when the permission to read the store is missing.
+    /// - Throws: the reason of any other failure.
+    func reader() throws -> NotesStoreReader? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let opened { return opened }
+        do {
+            opened = try open()
+        } catch NotesSQLiteError.fullDiskAccessDenied {
+            return nil
+        }
+        return opened
+    }
+
+    /// Does nothing when no call has opened the store: the next one reads it as it is then.
+    func checkpoint() {
+        lock.lock()
+        let reader = opened
+        lock.unlock()
+        reader?.checkpoint()
+    }
+}

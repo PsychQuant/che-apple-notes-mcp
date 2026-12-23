@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 enum NotesSQLiteError: LocalizedError {
     case cannotOpen(path: String, code: Int32)
@@ -11,7 +12,7 @@ enum NotesSQLiteError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .cannotOpen(let path, let code):
-            return "Cannot open NoteStore.sqlite at \(path) (sqlite code \(code))"
+            return "Cannot open NoteStore.sqlite at \(path) (sqlite code \(code): \(String(cString: sqlite3_errstr(code))))"
         case .prepareFailed(let sql, let message):
             return "SQL prepare failed: \(message). Query: \(sql)"
         case .stepFailed(let code, let message):

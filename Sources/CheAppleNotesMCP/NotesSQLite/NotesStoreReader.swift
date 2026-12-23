@@ -23,16 +23,27 @@ final class NotesStoreReader {
 
         let uri = "file:\(url.path)?mode=ro&cache=shared"
         let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX
-        let rc = sqlite3_open_v2(uri, &db, flags, nil)
-        guard rc == SQLITE_OK else {
-            let msg = String(cString: sqlite3_errstr(rc))
-            throw NotesSQLiteError.cannotOpen(path: url.path, code: rc)
-                .prepending("\(msg)")
-        }
+        do {
+            let rc = sqlite3_open_v2(uri, &db, flags, nil)
+            guard rc == SQLITE_OK else { throw NotesSQLiteError.cannotOpen(path: url.path, code: rc) }
 
-        // Populate entity ID cache from Z_PRIMARYKEY.
-        try loadEntityIDs()
-        storeUUID = try loadStoreUUID()
+            // Populate entity ID cache from Z_PRIMARYKEY.
+            try loadEntityIDs()
+            storeUUID = try loadStoreUUID()
+        } catch {
+            throw Self.isMissingPermission(code: sqlite3_errcode(db), path: path) ? NotesSQLiteError.fullDiskAccessDenied : error
+        }
+    }
+
+    /// Whether SQLite gave this code because this program may not read the file.
+    /// macOS makes SQLite say `SQLITE_AUTH` without Full Disk Access. The mode of
+    /// the file gives `SQLITE_CANTOPEN`, as a missing file does.
+    static func isMissingPermission(code: Int32, path: String) -> Bool {
+        switch code {
+        case SQLITE_AUTH, SQLITE_PERM: return true
+        case SQLITE_CANTOPEN: return access(path, R_OK) != 0 && [EACCES, EPERM].contains(errno)
+        default: return false
+        }
     }
 
     private func loadStoreUUID() throws -> String? {
@@ -51,11 +62,9 @@ final class NotesStoreReader {
 
     private func loadEntityIDs() throws {
         var stmt: OpaquePointer?
+        // The first read of the file: a locked or damaged store fails here.
         guard sqlite3_prepare_v2(db, SQLQueries.entityIDsQuery, -1, &stmt, nil) == SQLITE_OK else {
-            throw NotesSQLiteError.prepareFailed(
-                sql: SQLQueries.entityIDsQuery,
-                message: String(cString: sqlite3_errmsg(db))
-            )
+            throw NotesSQLiteError.stepFailed(code: sqlite3_errcode(db), message: String(cString: sqlite3_errmsg(db)))
         }
         defer { sqlite3_finalize(stmt) }
 
@@ -647,12 +656,5 @@ final class NotesStoreReader {
     private func columnDoubleOptional(_ stmt: OpaquePointer?, _ i: Int32) -> Double? {
         if sqlite3_column_type(stmt, i) == SQLITE_NULL { return nil }
         return sqlite3_column_double(stmt, i)
-    }
-}
-
-private extension NotesSQLiteError {
-    func prepending(_ prefix: String) -> NotesSQLiteError {
-        // Preserves enum case but embellishes message via cannotOpen/prepareFailed.
-        return self
     }
 }

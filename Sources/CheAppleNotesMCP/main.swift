@@ -22,10 +22,14 @@ if mode == .setup {
     print("CheAppleNotesMCP Setup — probing permissions...\n")
 
     // 1. Probe SQLite (Full Disk Access)
-    let sqliteOK = Capabilities.probeSQLiteAccess()
-    if sqliteOK {
+    let storeAccess = Capabilities.probeSQLiteAccess()
+    switch storeAccess {
+    case .granted:
         print("SQLite read access: ✓ granted (fast path enabled)")
-    } else {
+    case .failed(let reason):
+        print("SQLite read access: ✗ failed, and not for a missing permission: \(reason)")
+        print("  The read tools answer with this error until the store can be read. They try again at each call.\n")
+    case .denied:
         print("SQLite read access: ✗ denied (will use AppleScript fallback — slower)")
         print("  To enable the fast read path, grant Full Disk Access:")
         print("    1. Open System Settings → Privacy & Security → Full Disk Access")
@@ -43,10 +47,10 @@ if mode == .setup {
         print("  System Settings → Privacy & Security → Automation → CheAppleNotesMCP → Notes.app\n")
     }
 
-    if sqliteOK && asOK {
+    if storeAccess == .granted && asOK {
         print("All set. You can now use che-apple-notes-mcp.")
     } else {
-        print("Some permissions are missing. The server will still run but with reduced capability.")
+        print("Some checks did not pass. The server will still run but with reduced capability.")
     }
     exit(0)
 }

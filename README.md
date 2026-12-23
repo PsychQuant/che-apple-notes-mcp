@@ -251,6 +251,8 @@ Without Full Disk Access:
 - `list_notes_quick`, `search_notes`, `get_share_metadata` error out (they require SQLite)
 - `list_folders` / `list_notes` / `search_notes` with `shared: true|false` throw `featureRequiresSQLite` — AppleScript fallback cannot honor the filter
 
+Only a missing permission has this effect. When the store cannot be read for another reason, for example because it is locked at that moment, the tool answers with an error that gives the reason, and the next call tries again.
+
 ## Same-Name Folder Disambiguation
 
 When folder names collide across accounts (e.g., "Notes" on iCloud and On My Mac), pass the `account` parameter:
