@@ -1,14 +1,20 @@
 BINARY_NAME := CheAppleNotesMCP
 
-FALLBACK_FLAGS := $(shell swift build 2>&1 | grep -q "SendingRisksDataRace" && echo "-Xswiftc -swift-version -Xswiftc 5")
+# `=` and not `:=`, so that only a target that uses the flags runs this build.
+FALLBACK_FLAGS = $(shell swift build 2>&1 | grep -q "SendingRisksDataRace" && echo "-Xswiftc -swift-version -Xswiftc 5")
 
-.PHONY: build release install clean test test-unit test-e2e
+.PHONY: build release release-signed install clean test test-unit test-e2e
 
 build:
 	swift build $(FALLBACK_FLAGS)
 
 release:
 	swift build -c release $(FALLBACK_FLAGS)
+
+# The files of a release, signed and notarized, in dist/. Nothing is published.
+# Needs DEVELOPER_ID and NOTARY_PROFILE; see "Signing and notarization" in the README.
+release-signed:
+	./scripts/release.sh all
 
 install: release
 	cp .build/release/$(BINARY_NAME) ~/bin/$(BINARY_NAME)

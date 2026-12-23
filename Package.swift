@@ -16,7 +16,7 @@ let package = Package(
                 .product(name: "MCP", package: "swift-sdk")
             ],
             path: "Sources/CheAppleNotesMCP",
-            exclude: ["Info.plist"],
+            exclude: ["Info.plist", "Entitlements.plist"],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
             ],
