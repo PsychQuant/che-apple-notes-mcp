@@ -206,7 +206,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "update_note",
-                description: "Update a note's title and/or body. Only fields provided are changed. Replacing the body removes the attachments of the note, and undo does not bring them back. The result says whether undo can restore the old values (undo_available) and what it may not bring back (undo_limit).",
+                description: "Update a note's title and/or body. Only fields provided are changed: with a body alone the note keeps its title, also when the first line of the body is another text. Replacing the body removes the attachments of the note, and undo does not bring them back. The result says whether undo can restore the old values (undo_available) and what it may not bring back (undo_limit).",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([

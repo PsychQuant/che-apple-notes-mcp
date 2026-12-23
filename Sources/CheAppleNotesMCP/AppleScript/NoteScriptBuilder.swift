@@ -87,18 +87,18 @@ enum NoteScriptBuilder {
         """
     }
 
+    /// The body goes first: writing it makes Notes take the title from the
+    /// first line. Without a new title, the note keeps the one it has.
     static func updateNote(id: String, newTitle: String?, newBodyHTML: String?) -> String {
-        var lines: [String] = []
-        lines.append("tell application \"Notes\"")
-        lines.append("    set n to note id \(AppleScriptEscape.quote(id))")
-        if let title = newTitle {
-            lines.append("    set name of n to \(AppleScriptEscape.quote(title))")
-        }
+        var lines = [
+            "tell application \"Notes\"",
+            "    set n to note id \(AppleScriptEscape.quote(id))",
+            "    set newTitle to \(newTitle.map(AppleScriptEscape.quote) ?? "name of n")"
+        ]
         if let html = newBodyHTML {
             lines.append("    set body of n to \(AppleScriptEscape.quote(html))")
         }
-        lines.append("    return id of n")
-        lines.append("end tell")
+        lines += writeNewTitle + ["    return id of n", "end tell"]
         return lines.joined(separator: "\n")
     }
 
@@ -301,19 +301,8 @@ enum NoteScriptBuilder {
         """
     }
 
-    /// The body goes first: writing it makes Notes take the title from the
-    /// first line.
     static func restoreNote(id: String, title: String, bodyHTML: String?) -> String {
-        var lines = [
-            "tell application \"Notes\"",
-            "    set n to note id \(AppleScriptEscape.quote(id))"
-        ]
-        if let bodyHTML {
-            lines.append("    set body of n to \(AppleScriptEscape.quote(bodyHTML))")
-        }
-        lines += restoreTitle(title)
-        lines += ["    return id of n", "end tell"]
-        return lines.joined(separator: "\n")
+        updateNote(id: id, newTitle: title, newBodyHTML: bodyHTML)
     }
 
     /// The body that Notes returns starts with the title line, so the note is
@@ -321,18 +310,16 @@ enum NoteScriptBuilder {
     static func recreateNote(title: String, bodyHTML: String, folderID: String) -> String {
         let lines = [
             "tell application \"Notes\"",
-            "    set n to make new note with properties {body:\(AppleScriptEscape.quote(bodyHTML))} at folder id \(AppleScriptEscape.quote(folderID))"
-        ] + restoreTitle(title) + ["    return id of n", "end tell"]
+            "    set n to make new note with properties {body:\(AppleScriptEscape.quote(bodyHTML))} at folder id \(AppleScriptEscape.quote(folderID))",
+            "    set newTitle to \(AppleScriptEscape.quote(title))"
+        ] + writeNewTitle + ["    return id of n", "end tell"]
         return lines.joined(separator: "\n")
     }
 
     /// Compares code points: for AppleScript `…` is equal to three dots, and a
     /// full-width letter to a half-width one, also when it is considering case.
-    private static func restoreTitle(_ title: String) -> [String] {
-        [
-            "    set newTitle to \(AppleScriptEscape.quote(title))",
-            "    set currentTitle to name of n",
-            "    if id of currentTitle is not id of newTitle then set name of n to newTitle"
-        ]
-    }
+    private static let writeNewTitle = [
+        "    set currentTitle to name of n",
+        "    if id of currentTitle is not id of newTitle then set name of n to newTitle"
+    ]
 }

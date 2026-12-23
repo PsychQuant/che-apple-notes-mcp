@@ -56,12 +56,12 @@ import Testing
 
     @Test func updateNoteEmitsOnlyRequestedFields() {
         let titleOnly = NoteScriptBuilder.updateNote(id: "id", newTitle: "NewT", newBodyHTML: nil)
-        #expect(titleOnly.contains("set name of n to \"NewT\""))
+        #expect(titleOnly.contains("set newTitle to \"NewT\""))
         #expect(!titleOnly.contains("set body of n"))
 
         let bodyOnly = NoteScriptBuilder.updateNote(id: "id", newTitle: nil, newBodyHTML: "<p>X</p>")
         #expect(bodyOnly.contains("set body of n to \"<p>X</p>\""))
-        #expect(!bodyOnly.contains("set name of n"))
+        #expect(bodyOnly.contains("set newTitle to name of n"))
     }
 
     @Test func deleteNoteTargetsByID() {
