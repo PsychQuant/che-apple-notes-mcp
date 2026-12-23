@@ -29,11 +29,6 @@ protocol NotesScripting: AnyObject {
     /// Makes a note from a body that `getNoteFull` returned. Returns its id.
     func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String
 
-    // Batch
-    func createNotesBatch(_ entries: [(title: String, bodyHTML: String, folder: String?, account: String?)]) throws -> [String]
-    func deleteNotesBatch(_ ids: [String]) throws
-    func moveNotesBatch(_ ids: [String], toFolderName: String, account: String?) throws
-
     // Share workflow
     func prepareShareNote(id: String) throws
     func prepareShareFolder(id: String) throws

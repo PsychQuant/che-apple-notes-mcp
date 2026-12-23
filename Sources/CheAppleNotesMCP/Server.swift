@@ -306,7 +306,7 @@ final class CheAppleNotesMCPServer {
             // Batch
             Tool(
                 name: "create_notes_batch",
-                description: "Create multiple notes in one AppleScript dispatch.",
+                description: "Create multiple notes, in the order given. If one fails, the tool stops there; the error says which notes were made (ids) and which entry of notes failed (failed_index, counted from 0), and the notes that were made stay and can be undone.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -321,7 +321,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "move_notes_batch",
-                description: "Move multiple notes to the same destination folder. undo does not cover this tool.",
+                description: "Move multiple notes to the same destination folder, in the order given. If one fails, the tool stops there, and the error says which notes were moved, which one failed and which were not tried. undo does not cover this tool.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -335,7 +335,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "delete_notes_batch",
-                description: "Move multiple notes to Recently Deleted. A note that is already there is deleted permanently; a note that is named twice counts once. undo does not cover this tool.",
+                description: "Move multiple notes to Recently Deleted, in the order given. A note that is already there stays there and is named in already_in_recently_deleted; a note that is named twice counts once. If one fails, the tool stops there, and the error says which notes were deleted, which one failed and which were not tried. undo does not cover this tool.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -816,9 +816,22 @@ final class CheAppleNotesMCPServer {
                 account: obj["account"]?.stringValue
             ))
         }
-        let ids = try applescript.createNotesBatch(entries)
-        for id in ids { undoStack.record(.create(id: id)) }
-        sqlite?.checkpoint()
+        defer { sqlite?.checkpoint() }
+        var ids: [String] = []
+        for (index, entry) in entries.enumerated() {
+            do {
+                let id = try applescript.createNote(
+                    title: entry.title, bodyHTML: entry.bodyHTML, folder: entry.folder, account: entry.account
+                )
+                undoStack.record(.create(id: id))
+                ids.append(id)
+            } catch {
+                throw stopped(
+                    "create_notes_batch", at: "notes[\(index)]", error,
+                    ["ids": ids, "count": ids.count, "failed_index": index]
+                )
+            }
+        }
         return jsonify(["ids": ids, "count": ids.count] as [String: Any])
     }
 
@@ -830,8 +843,17 @@ final class CheAppleNotesMCPServer {
         let folder = try requireString(args, "folder")
         let account = args["account"]?.stringValue
 
-        try applescript.moveNotesBatch(ids, toFolderName: folder, account: account)
-        sqlite?.checkpoint()
+        defer { sqlite?.checkpoint() }
+        for (index, id) in ids.enumerated() {
+            do {
+                _ = try applescript.moveNote(id: id, toFolderName: folder, account: account)
+            } catch {
+                throw stopped(
+                    "move_notes_batch", at: id, error,
+                    ["moved": Array(ids[..<index]), "failed": id, "not_tried": Array(ids[(index + 1)...])]
+                )
+            }
+        }
         return jsonify(["moved_count": ids.count, "destination": folder] as [String: Any])
     }
 
@@ -840,9 +862,48 @@ final class CheAppleNotesMCPServer {
             throw NotesServerError.invalidArgument("ids must be an array")
         }
         let ids = try resolveNoteIDs(idsArr)
-        try applescript.deleteNotesBatch(ids)
-        sqlite?.checkpoint()
-        return jsonify(["deleted_count": ids.count] as [String: Any])
+        defer { sqlite?.checkpoint() }
+        var deleted: [String] = []
+        var alreadyThere: [String] = []
+        for (index, id) in ids.enumerated() {
+            var asked = false
+            do {
+                // Deleting a note that is in Recently Deleted already removes it for good.
+                guard let isGone = try applescript.getNoteFull(id: id).isInRecentlyDeleted else {
+                    throw NotesController.ControllerError.unexpectedResult(
+                        "Notes did not say which folder the note is in. It was not deleted, because that could be permanent."
+                    )
+                }
+                if isGone {
+                    alreadyThere.append(id)
+                    continue
+                }
+                asked = true
+                try applescript.deleteNote(id: id)
+                deleted.append(id)
+            } catch {
+                throw stopped(
+                    "delete_notes_batch", at: id, error, asked: asked,
+                    [
+                        "deleted": deleted, "already_in_recently_deleted": alreadyThere,
+                        "failed": id, "not_tried": Array(ids[(index + 1)...])
+                    ]
+                )
+            }
+        }
+        var result: [String: Any] = ["deleted_count": deleted.count]
+        if !alreadyThere.isEmpty { result["already_in_recently_deleted"] = alreadyThere }
+        return jsonify(result)
+    }
+
+    /// - Parameter asked: whether Notes was asked to do the item, not only to tell about it.
+    private func stopped(
+        _ tool: String, at item: String, _ error: Error, asked: Bool = true, _ done: [String: Any]
+    ) -> BatchStopped {
+        let isTimeout = (error as? NotesController.ControllerError)?.isTimeout ?? false
+        return BatchStopped(
+            tool: tool, item: item, cause: error, mayHaveBeenDone: asked && isTimeout, details: jsonify(done)
+        )
     }
 
     // MARK: - Handlers: undo/redo

@@ -151,9 +151,19 @@ Useful for launchd jobs, shell scripts, CI pipelines, and agents that prefer sub
 
 | Tool | Description |
 |------|-------------|
-| `create_notes_batch` | Create multiple notes in one AppleScript dispatch |
+| `create_notes_batch` | Create multiple notes |
 | `move_notes_batch` | Move multiple notes to the same destination folder |
-| `delete_notes_batch` | Delete multiple notes |
+| `delete_notes_batch` | Move multiple notes to Recently Deleted. A note that is already there stays there, and the answer names it in `already_in_recently_deleted`; only `delete_note` deletes such a note permanently. When Notes does not tell the folder of a note, the tool stops there. |
+
+The batch tools take their items one at a time, in the order given, and stop at the first one that fails. The answer is then an error that ends with a JSON object:
+
+| Tool | What the object has |
+|------|---------------------|
+| `create_notes_batch` | `ids` and `count` of the notes that were made, and `failed_index`, the place of the entry in `notes`, counted from 0 |
+| `move_notes_batch` | The ids in `moved`, `failed` and `not_tried` |
+| `delete_notes_batch` | The ids in `deleted`, `already_in_recently_deleted`, `failed` and `not_tried` |
+
+When Notes did not answer in time, the item that failed may have been done all the same, and the error says so.
 </details>
 
 <details>
@@ -187,7 +197,7 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | `update_note` | Writes back the old title and body, whichever the update changed, also over an edit that was made after the update. Replacing a body removes the attachments of the note, and undo does not bring them back. `undo_limit` says so with every replaced body, whether or not the note had attachments. |
 | `move_note` | Moves the note back to its old folder, found by id. |
 | `create_note` | Moves the created note to Recently Deleted. A note that is already there stays there. When Notes does not tell the folder of the note, `undo` returns an error and can be called again. |
-| `create_notes_batch` | One note for each `undo`, the last one first. |
+| `create_notes_batch` | One note for each `undo`, the last one first, also when the batch stopped at an error. |
 | `delete_notes_batch`, `move_notes_batch`, folder tools | Not covered. |
 
 `update_note`, `delete_note` and `move_note` return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note, when the deleted note was already in Recently Deleted, and always with `--cli`, where every call is a process of its own. When `undo` cannot restore the old state it returns `undone: false` and a `reason`. If a note that was updated or deleted is gone by then, `captured_title` and `captured_body_html` hold what it contained, when that could be read.

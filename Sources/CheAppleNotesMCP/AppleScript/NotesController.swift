@@ -247,22 +247,6 @@ final class NotesController {
         ))
     }
 
-    // MARK: - Batch
-
-    func createNotesBatch(_ entries: [(title: String, bodyHTML: String, folder: String?, account: String?)]) throws -> [String] {
-        try runReturningList(NoteScriptBuilder.createNotesBatch(entries: entries))
-    }
-
-    func deleteNotesBatch(_ ids: [String]) throws {
-        _ = try runReturningString(NoteScriptBuilder.deleteNotesBatch(ids: ids))
-    }
-
-    func moveNotesBatch(_ ids: [String], toFolderName: String, account: String?) throws {
-        _ = try runReturningString(NoteScriptBuilder.moveNotesBatch(
-            ids: ids, toFolderName: toFolderName, account: account
-        ))
-    }
-
     // MARK: - Share workflow helpers (#4)
 
     /// Activate Notes.app and trigger `File → Share Note...` so the user

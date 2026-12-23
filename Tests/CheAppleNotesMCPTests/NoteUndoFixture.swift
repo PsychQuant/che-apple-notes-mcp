@@ -115,6 +115,8 @@ class FakeNotes: NotesScripting {
     var writeDelay: TimeInterval = 0
     /// Notes makes the note again, but its answer comes too late.
     var recreateTimesOut = false
+    /// Notes makes, moves or deletes a note, but its answer comes too late.
+    var answersLate = false
 
     private func note(_ id: String) throws -> StoredNote {
         guard let note = notes[id] else { throw Self.noSuchObject }
@@ -149,6 +151,7 @@ class FakeNotes: NotesScripting {
         } else {
             notes[id]?.folderID = Self.trashID
         }
+        if answersLate { throw Self.timedOut }
     }
 
     func moveNote(id: String, toFolderName: String, account: String?) throws -> String {
@@ -156,6 +159,7 @@ class FakeNotes: NotesScripting {
         _ = try note(id)
         guard let folder = folders.first(where: { $0.value == toFolderName }) else { throw Self.noSuchObject }
         notes[id]?.folderID = folder.key
+        if answersLate { throw Self.timedOut }
         return id
     }
 
@@ -201,17 +205,7 @@ class FakeNotes: NotesScripting {
 
     func getNoteBody(id: String) throws -> String { try note(id).body }
 
-    func deleteNotesBatch(_ ids: [String]) throws { for id in ids { try deleteNote(id: id) } }
-
-    func moveNotesBatch(_ ids: [String], toFolderName: String, account: String?) throws {
-        for id in ids { _ = try moveNote(id: id, toFolderName: toFolderName, account: account) }
-    }
-
     func prepareShareNote(id: String) throws { try write("share \(id)") }
-
-    func createNotesBatch(_ entries: [(title: String, bodyHTML: String, folder: String?, account: String?)]) throws -> [String] {
-        try entries.map { try createNote(title: $0.title, bodyHTML: $0.bodyHTML, folder: $0.folder, account: $0.account) }
-    }
 
     // Not used by the note-undo tests.
     func listFolders() throws -> [NotesController.ASFolderRow] { [] }
@@ -220,8 +214,10 @@ class FakeNotes: NotesScripting {
     func deleteFolder(id: String) throws {}
     func createNote(title: String, bodyHTML: String, folder: String?, account: String?) throws -> String {
         try write("create")
+        guard let folderID = folders.first(where: { $0.value == folder ?? "Inbox" })?.key else { throw Self.noSuchObject }
         let id = "x-coredata://STORE-1/ICNote/p\(100 + notes.count)"
-        notes[id] = StoredNote(title: title, body: bodyHTML, folderID: TestStore.inboxID)
+        notes[id] = StoredNote(title: title, body: bodyHTML, folderID: folderID)
+        if answersLate { throw Self.timedOut }
         return id
     }
     func listNotesInFolder(_ folderName: String, account: String?, limit: Int?) throws -> [NotesController.ASNoteRow] { [] }
