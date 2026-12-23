@@ -141,7 +141,7 @@ final class CheAppleNotesMCPServer {
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "folder": .object(["type": .string("string"), "description": .string("Folder name to filter by. The notes of every folder with this name are listed; account narrows it to one account.")]),
+                        "folder": .object(["type": .string("string"), "description": .string("Folder name to filter by. The notes of every folder with this name are listed; account narrows it to one account. With Full Disk Access, folder_id counts instead when both are given.")]),
                         "folder_id": .object(["type": .string("string"), "description": .string("Folder id (exact match)")]),
                         "account": .object(["type": .string("string"), "description": .string("Account name filter")]),
                         "pinned": .object(["type": .string("boolean"), "description": .string("Only pinned (true) or only unpinned (false)")]),
