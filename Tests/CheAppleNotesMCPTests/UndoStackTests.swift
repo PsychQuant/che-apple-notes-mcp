@@ -124,4 +124,18 @@ import Testing
             "1: updated note x-coredata://STORE-1/ICNote/p30 (undo not available: r)",
         ])
     }
+
+    // spectra-scenario: note-undo / Undo meets an error / older delete in another letter case
+    @Test func `A note that may be there again is found in any letter case`() {
+        let stack = UndoStack()
+        for id in ["x-coredata://store-1/icnote/p3", "x-coredata://STORE-1/ICNote/p30"] {
+            stack.record(.delete(id: id, title: "t", bodyHTML: "b", folderID: "f"))
+        }
+
+        stack.noteMayBeThereAgain("x-coredata://STORE-1/ICNote/p3")
+
+        let history = stack.history()
+        #expect(history[0].hasPrefix("0: deleted note x-coredata://store-1/icnote/p3 (undo not available: "))
+        #expect(history[1] == "1: deleted note x-coredata://STORE-1/ICNote/p30")
+    }
 }

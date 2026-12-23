@@ -805,7 +805,7 @@ final class CheAppleNotesMCPServer {
         undoStack.record(operation)
         sqlite?.checkpoint()
         var unavailable: String?
-        if case .notCaptured(_, let reason) = operation { unavailable = reason }
+        if case .notCaptured(_, let reason, _) = operation { unavailable = reason }
         if !keepsUndoHistory { unavailable = Self.noHistory }
 
         var result = result
@@ -1013,6 +1013,7 @@ final class CheAppleNotesMCPServer {
             return jsonify(result)
         } catch let error as UndoUnavailable {
             undoStack.discardUndo()
+            if let id = op.noteID, error.noteMayBeThere { undoStack.noteMayBeThereAgain(id) }
             var result: [String: Any] = ["undone": false, "operation": op.humanDescription, "reason": error.reason]
             result.merge(error.content?.fields ?? [:]) { $1 }
             return jsonify(result)
@@ -1078,7 +1079,7 @@ final class CheAppleNotesMCPServer {
     /// Ask Notes for a change again, but only when undo could revert it. The
     /// delete of a note in Recently Deleted, which is permanent, is refused too.
     private func changeAgain(_ operation: UndoStack.Operation, old: NoteSnapshot?, _ write: () throws -> Void) throws {
-        if case .notCaptured(_, let reason) = operation {
+        if case .notCaptured(_, let reason, _) = operation {
             throw Self.nothingRedone(UndoUnavailable(reason: reason))
         }
         try change(operation.humanDescription, old: old.map { .success($0) }, write)

@@ -23,7 +23,8 @@ final class UndoStack {
         /// `bodyHTML` is nil when Notes does not give it, as for a locked note.
         case delete(id: String, title: String, bodyHTML: String?, folderID: String)
         case move(id: String, fromFolderID: String, toFolder: String, toAccount: String?)
-        case notCaptured(description: String, reason: String)
+        /// `old` is what the note contained, when undo may no longer write it.
+        case notCaptured(description: String, reason: String, old: NoteContent? = nil)
         /// `old` is what the note contained just before, when the write can lose it.
         case outcomeUnknown(description: String, old: NoteContent?)
 
@@ -41,7 +42,7 @@ final class UndoStack {
             case .update(let id, _, _, _, _): return "updated note \(id)"
             case .delete(let id, _, _, _): return "deleted note \(id)"
             case .move(let id, _, let to, _): return "moved note \(id) to \(to)"
-            case .notCaptured(let description, let reason): return "\(description) (undo not available: \(reason))"
+            case .notCaptured(let description, let reason, _): return "\(description) (undo not available: \(reason))"
             case .outcomeUnknown(let description, _): return "\(description) (outcome not known: Notes answered with an error)"
             }
         }
@@ -78,6 +79,19 @@ final class UndoStack {
     func replaceNote(_ id: String, with newID: String) {
         undoStack = undoStack.map { $0.replacingNote(id, with: newID) }
         redoStack = redoStack.map { $0.replacingNote(id, with: newID) }
+    }
+
+    /// `undo` may have made the note again, under an id that is not known. An older
+    /// delete of the note would make it once more, so it gives only its content.
+    func noteMayBeThereAgain(_ id: String) {
+        undoStack = undoStack.map { op in
+            guard case .delete(let deleted, let title, let bodyHTML, _) = op, deleted.lowercased() == id.lowercased() else { return op }
+            return .notCaptured(
+                description: op.humanDescription,
+                reason: "an undo of a later delete may have made the note again; look in its folder before you make it yourself",
+                old: .init(title: title, bodyHTML: bodyHTML)
+            )
+        }
     }
 
     /// The undo can never work: drop the operation, so that older ones can be
@@ -121,8 +135,8 @@ private extension UndoStack.Operation {
             return .delete(id: replaced(id), title: title, bodyHTML: bodyHTML, folderID: folderID)
         case .move(let id, let fromFolderID, let toFolder, let toAccount):
             return .move(id: replaced(id), fromFolderID: fromFolderID, toFolder: toFolder, toAccount: toAccount)
-        case .notCaptured(let description, let reason):
-            return .notCaptured(description: replacedInText(description), reason: reason)
+        case .notCaptured(let description, let reason, let old):
+            return .notCaptured(description: replacedInText(description), reason: reason, old: old)
         case .outcomeUnknown(let description, let old):
             return .outcomeUnknown(description: replacedInText(description), old: old)
         }

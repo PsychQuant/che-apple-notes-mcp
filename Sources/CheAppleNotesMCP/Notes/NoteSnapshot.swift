@@ -33,6 +33,8 @@ struct UndoUnavailable: Error {
     /// The captured title and body when they were not put back. The history no
     /// longer has them, so this is the last copy.
     var content: NoteContent?
+    /// Notes was asked to make the note again, and it is not known whether it did.
+    var noteMayBeThere = false
 }
 
 /// What an undo did.
@@ -87,8 +89,8 @@ extension NotesScripting {
                 return UndoOutcome(newID: newID, limit: newID == nil ? nil : UndoOutcome.attachmentLimit)
             case .move(let id, let fromFolderID, _, _):
                 try moveNote(id: id, toFolderID: fromFolderID)
-            case .notCaptured(_, let reason):
-                throw UndoUnavailable(reason: reason)
+            case .notCaptured(_, let reason, let old):
+                throw UndoUnavailable(reason: reason, content: old)
             case .outcomeUnknown(_, let old):
                 throw UndoUnavailable(
                     reason: "Notes answered this change with an error, so it is not known whether it was made. undo changed nothing; look at the note. The next undo reverts the change before this one.",
@@ -120,7 +122,8 @@ extension NotesScripting {
             } catch where NotesController.mayHaveBeenDone(error) {
                 throw UndoUnavailable(
                     reason: "Notes answered with an error while the note was made again, so it is not known whether it was made; look in its folder before you make it yourself (\(error.localizedDescription))",
-                    content: .init(title: title, bodyHTML: bodyHTML)
+                    content: .init(title: title, bodyHTML: bodyHTML),
+                    noteMayBeThere: true
                 )
             }
         }
