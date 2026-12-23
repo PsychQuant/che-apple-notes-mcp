@@ -208,6 +208,12 @@ final class NotesStoreReader {
         var noteUUID: String? = nil
     }
 
+    /// The tools give the time of a note without its fraction of a second, so a
+    /// range that ends at such a time has to have the whole second.
+    private static func endOfSecond(_ date: Date) -> Double {
+        date.timeIntervalSinceReferenceDate + 1
+    }
+
     func listNotes(options: NoteListOptions = NoteListOptions()) throws -> [Note] {
         lock.lock()
         defer { lock.unlock() }
@@ -246,13 +252,13 @@ final class NotesStoreReader {
             extras.append("COALESCE(n.ZCREATIONDATE3, n.ZCREATIONDATE2, n.ZCREATIONDATE1, n.ZCREATIONDATE) >= :createdAfter")
         }
         if options.createdBefore != nil {
-            extras.append("COALESCE(n.ZCREATIONDATE3, n.ZCREATIONDATE2, n.ZCREATIONDATE1, n.ZCREATIONDATE) <= :createdBefore")
+            extras.append("COALESCE(n.ZCREATIONDATE3, n.ZCREATIONDATE2, n.ZCREATIONDATE1, n.ZCREATIONDATE) < :createdBefore")
         }
         if options.modifiedAfter != nil {
             extras.append("COALESCE(n.ZMODIFICATIONDATE1, n.ZMODIFICATIONDATE) >= :modifiedAfter")
         }
         if options.modifiedBefore != nil {
-            extras.append("COALESCE(n.ZMODIFICATIONDATE1, n.ZMODIFICATIONDATE) <= :modifiedBefore")
+            extras.append("COALESCE(n.ZMODIFICATIONDATE1, n.ZMODIFICATIONDATE) < :modifiedBefore")
         }
         if let sharedOnly = options.sharedOnly {
             if sharedOnly {
@@ -300,13 +306,13 @@ final class NotesStoreReader {
             try bind(stmt: stmt, name: ":createdAfter", value: d.timeIntervalSinceReferenceDate)
         }
         if let d = options.createdBefore {
-            try bind(stmt: stmt, name: ":createdBefore", value: d.timeIntervalSinceReferenceDate)
+            try bind(stmt: stmt, name: ":createdBefore", value: Self.endOfSecond(d))
         }
         if let d = options.modifiedAfter {
             try bind(stmt: stmt, name: ":modifiedAfter", value: d.timeIntervalSinceReferenceDate)
         }
         if let d = options.modifiedBefore {
-            try bind(stmt: stmt, name: ":modifiedBefore", value: d.timeIntervalSinceReferenceDate)
+            try bind(stmt: stmt, name: ":modifiedBefore", value: Self.endOfSecond(d))
         }
 
         var notes: [Note] = []
