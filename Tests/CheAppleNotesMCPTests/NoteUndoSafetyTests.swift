@@ -389,7 +389,7 @@ private struct ConcurrentClient: @unchecked Sendable {
         let server = await makeServer()
         _ = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])
         notes.notes[TestStore.noteID] = nil
-        notes.recreateTimesOut = true
+        notes.recreateError = FakeNotes.timedOut
 
         let first = try await call(server, "undo")
         let second = try await call(server, "undo")

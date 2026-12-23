@@ -114,8 +114,8 @@ class FakeNotes: NotesScripting {
     var writeError: Error?
     /// How long Notes takes for a write that is not a create.
     var writeDelay: TimeInterval = 0
-    /// Notes makes the note again, but its answer comes too late.
-    var recreateTimesOut = false
+    /// Notes makes the note again, but answers with this error.
+    var recreateError: Error?
     /// Notes does what a tool asks for, but its answer comes too late.
     var answersLate = false
 
@@ -175,12 +175,11 @@ class FakeNotes: NotesScripting {
         try answer()
     }
 
-    func moveNote(id: String, toFolderID: String) throws -> String {
+    func moveNote(id: String, toFolderID: String) throws {
         try write("move \(id) to \(toFolderID)")
         _ = try note(id)
         guard folders[toFolderID] != nil else { throw Self.noSuchObject }
         notes[id]?.folderID = toFolderID
-        return id
     }
 
     func noteExists(id: String) throws -> Bool { notes[id] != nil }
@@ -200,7 +199,7 @@ class FakeNotes: NotesScripting {
         }
         let id = newID()
         notes[id] = StoredNote(title: title, body: bodyHTML, folderID: folderID)
-        if recreateTimesOut { throw Self.timedOut }
+        if let recreateError { throw recreateError }
         return id
     }
 

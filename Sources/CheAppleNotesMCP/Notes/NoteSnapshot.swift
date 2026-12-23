@@ -85,7 +85,7 @@ extension NotesScripting {
                 let newID = try restoreDeletedNote(id: id, title: title, bodyHTML: bodyHTML, folderID: folderID)
                 return UndoOutcome(newID: newID, limit: newID == nil ? nil : UndoOutcome.attachmentLimit)
             case .move(let id, let fromFolderID, _, _):
-                _ = try moveNote(id: id, toFolderID: fromFolderID)
+                try moveNote(id: id, toFolderID: fromFolderID)
             case .notCaptured(_, let reason):
                 throw UndoUnavailable(reason: reason)
             case .outcomeUnknown(_, let old):
@@ -105,7 +105,7 @@ extension NotesScripting {
         id: String, title: String, bodyHTML: String?, folderID: String
     ) throws -> String? {
         do {
-            _ = try moveNote(id: id, toFolderID: folderID)
+            try moveNote(id: id, toFolderID: folderID)
             return nil
         } catch let error as NotesController.ControllerError where error.isNoSuchObject {
             if try noteExists(id: id) {
@@ -116,9 +116,9 @@ extension NotesScripting {
             }
             do {
                 return try recreateNote(title: title, bodyHTML: bodyHTML, folderID: folderID)
-            } catch let error as NotesController.ControllerError where error.isTimeout {
+            } catch where NotesController.mayHaveBeenDone(error) {
                 throw UndoUnavailable(
-                    reason: "Notes did not answer in time while the note was made again; look in its folder before you make it yourself",
+                    reason: "Notes answered with an error while the note was made again, so it is not known whether it was made; look in its folder before you make it yourself (\(error.localizedDescription))",
                     content: .init(title: title, bodyHTML: bodyHTML)
                 )
             }

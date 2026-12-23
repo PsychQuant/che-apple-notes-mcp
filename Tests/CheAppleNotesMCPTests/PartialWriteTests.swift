@@ -3,9 +3,10 @@ import MCP
 import Testing
 @testable import CheAppleNotesMCP
 
-/// Runs the scripts of `update_note` and `create_note`. A script object takes the
-/// place of the note. It takes the new body, or is the new note, and answers the
-/// next request with an error.
+/// Runs the scripts of `update_note` and `create_note`, and those with which
+/// `undo` moves a note back or makes it again. A script object takes the place of
+/// the note. It takes the new body, or is the new or the moved note, and answers
+/// the next request with an error.
 private final class NotesThatStop: FakeNotes {
     /// The error after the first change; nil for a script that ends well.
     var stopsWith: Int?
@@ -87,6 +88,26 @@ private final class NotesThatStop: FakeNotes {
         _ = try run(script, on: StoredNote(title: title, body: bodyHTML, folderID: TestStore.inboxID))
         guard !refusesWrites else { return try answer("") }
         return try answer(super.createNote(title: title, bodyHTML: bodyHTML, folder: folder, account: account))
+    }
+
+    override func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
+        let script = NoteScriptBuilder.recreateNote(title: title, bodyHTML: bodyHTML, folderID: folderID)
+            .replacingOccurrences(of: "make new note with .*", with: "store's makeNote()", options: .regularExpression)
+            .replacingOccurrences(of: "set name of n to (.*)", with: "store's writeName($1)", options: .regularExpression)
+            .replacingOccurrences(of: "return id of n", with: "store's readID()")
+        _ = try run(script, on: StoredNote(title: "Groceries", body: bodyHTML, folderID: folderID))
+        guard !refusesWrites else { return try answer("") }
+        return try answer(super.recreateNote(title: title, bodyHTML: bodyHTML, folderID: folderID))
+    }
+
+    override func moveNote(id: String, toFolderID: String) throws {
+        try super.moveNote(id: id, toFolderID: toFolderID)
+        let script = NoteScriptBuilder.moveNote(id: id, toFolderID: toFolderID)
+            .replacingOccurrences(of: "move note id .*", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "return id of note id .*", with: "store's readID()", options: .regularExpression)
+            .replacingOccurrences(of: "return \"moved\"", with: "")
+        _ = try run(script, on: try #require(notes[id]))
+        _ = try answer(id)
     }
 }
 
@@ -209,5 +230,40 @@ private final class NotesThatStop: FakeNotes {
         #expect(answer["captured_title"] as? String == "Groceries")
         #expect(answer["captured_body_html"] as? String == "<div>Groceries</div><div>milk</div>")
         #expect(try await undo(server)["reason"] as? String == "stack empty")
+    }
+
+    // spectra-scenario: note-undo / Undo meets an error / new note stops the undo
+    @Test(arguments: [-1712, -1728, -609], ["Groceries", "Shopping list"])
+    func `An undo that stops after it made the note again makes no second one`(number: Int, title: String) async throws {
+        let body = "<div>Groceries</div><div>milk</div>"
+        notes.notes[TestStore.noteID]?.title = title
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await server.executeToolCall(name: "delete_note", arguments: ["id": .string(TestStore.noteID)])
+        notes.notes[TestStore.noteID] = nil
+
+        notes.stopsWith = number
+        let answer = try await undo(server)
+        #expect(answer["undone"] as? Bool == false)
+        #expect((answer["reason"] as? String)?.contains("AppleScript error") == true)
+        #expect((answer["reason"] as? String)?.contains("\(number)") == true)
+        #expect(answer["captured_title"] as? String == title)
+        #expect(answer["captured_body_html"] as? String == body)
+
+        notes.stopsWith = nil
+        #expect(try await undo(server)["reason"] as? String == "stack empty")
+        #expect(notes.notes.values.map(\.body) == [body])
+    }
+
+    // spectra-scenario: note-undo / Undo meets an error / moved note is not found under its old id
+    @Test(arguments: [("move_note", ["folder": "Archive"]), ("delete_note", [:])] as [(String, [String: Value])])
+    func `An undo that moved the note does not need its id from Notes`(tool: String, arguments: [String: Value]) async throws {
+        let before = notes.notes
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await server.executeToolCall(name: tool, arguments: arguments.merging(["id": .string(TestStore.noteID)]) { $1 })
+        notes.hidesID = true
+        let answer = try await undo(server)
+        #expect(answer["undone"] as? Bool == true)
+        #expect(answer["restored_as"] == nil)
+        #expect(notes.notes == before)
     }
 }
