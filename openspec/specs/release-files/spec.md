@@ -1,0 +1,80 @@
+# release-files Specification
+
+## Purpose
+
+How the files of a release are made, from the commit to the notarized program and the package, and when the script refuses to make them.
+
+## Requirements
+
+### Requirement: A build SHALL give one program for both architectures
+
+`scripts/release.sh build` SHALL build the commit that is checked out, in a clean copy, for arm64 and for x86_64, and SHALL join the two programs in `dist/CheAppleNotesMCP`. It SHALL refuse to build when a file of the repository has changes that are not committed, and when the version in `Version.swift`, `Info.plist` and `mcpb/manifest.json` is not the same. The program SHALL have no debug symbols, no path of the toolchain among its search paths for libraries, and no path of the Mac that built it. Both parts SHALL start and give the version. A new build SHALL remove the files that an older one left in `dist/`, because they belong to another program.
+
+The script SHALL NOT change the version, make a tag, or publish anything.
+
+#### Scenario: Program is built
+
+- **WHEN** the step `build` runs on a commit
+- **THEN** `dist/CheAppleNotesMCP` runs on both architectures and tells the version of the commit
+
+##### Example: versions that differ
+
+- **GIVEN** the files of the repository, with the version `99.0.0` in one of `Version.swift`, `Info.plist` and `mcpb/manifest.json`
+- **WHEN** the step `build` runs
+- **THEN** it ends in an error that gives the three versions, and there is no `dist` folder
+
+---
+### Requirement: The program SHALL be signed with what macOS needs to ask for Notes
+
+`scripts/release.sh sign` SHALL sign `dist/CheAppleNotesMCP` with the identity in `DEVELOPER_ID`, the hardened runtime, a timestamp, the identifier `com.checheng.CheAppleNotesMCP` and the entitlements in `Sources/CheAppleNotesMCP/Entitlements.plist`. These SHALL have `com.apple.security.automation.apple-events` and nothing else. With the hardened runtime and without this entitlement, macOS refuses the access to Notes with error -1743 and does not ask the user. After it signed, the step SHALL check the signature of both architectures, the identifier, the runtime, the kind of identity and the entitlement in the program itself, and SHALL end in an error when one of them differs.
+
+#### Scenario: Program is signed
+
+- **WHEN** the step `sign` runs after a build
+- **THEN** `codesign` accepts both architectures, and the program has the hardened runtime and the entitlement
+
+##### Example: entitlements file
+
+- **GIVEN** the repository
+- **WHEN** `Entitlements.plist` is read
+- **THEN** it has `com.apple.security.automation.apple-events` with the value `true`, and no other key
+
+---
+### Requirement: Only a notarized program SHALL be packed
+
+`scripts/release.sh notarize` SHALL send the signed program to Apple with the keychain profile in `NOTARY_PROFILE` and wait for the answer. An answer other than `Accepted` SHALL be an error. `scripts/release.sh pack` SHALL make `dist/CheAppleNotesMCP.sha256`, which has the hash and no name, and `dist/che-apple-notes-mcp.mcpb` with the manifest, the privacy text and the program. After the answer of Apple, and again before the packing, the script SHALL check that `codesign` finds the program notarized and that macOS accepts it. A program that is not notarized SHALL NOT be packed, and the two files of an older program SHALL NOT stay in `dist/`.
+
+`scripts/release.sh all`, which `make release-signed` calls, SHALL run `build`, `sign`, `notarize` and `pack` in this order, and SHALL stop at the first error.
+
+#### Scenario: Program is not notarized
+
+- **WHEN** the step `pack` runs with a program that is signed and not notarized
+- **THEN** it ends in an error, and `dist/` has neither a `.sha256` nor a `.mcpb`
+
+---
+### Requirement: A step SHALL stop when something is missing
+
+The files of the repository SHALL NOT have the identity or the name of the keychain profile. The script SHALL read them from `DEVELOPER_ID` and `NOTARY_PROFILE`, and a variable that is empty counts as not set. A step whose variable is not set SHALL end in an error that names the variable, and `all` SHALL look at both before it builds. An error about a variable SHALL NOT repeat its value. The script SHALL NOT ask for a password.
+
+#### Scenario: Something is missing
+
+- **WHEN** a step does not have what it needs
+- **THEN** it says what is missing and makes nothing
+
+##### Example: variable that is not set
+
+- **GIVEN** `DEVELOPER_ID` or `NOTARY_PROFILE` is not set, or is empty
+- **WHEN** the steps `sign` and `all` run without the first one, and `notarize` without the second one
+- **THEN** each ends in an error that says that this variable is not set, and there is no `dist` folder
+
+##### Example: identity that the keychain does not have
+
+- **GIVEN** `DEVELOPER_ID` is `no such identity`
+- **WHEN** the step `sign` runs
+- **THEN** the error is `the identity in DEVELOPER_ID is not in the keychain`
+
+##### Example: step before the build
+
+- **GIVEN** there is no `dist/CheAppleNotesMCP`
+- **WHEN** the step `notarize` or `pack` runs
+- **THEN** the error says to run the step `build` first
