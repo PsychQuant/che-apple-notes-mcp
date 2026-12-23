@@ -92,7 +92,7 @@ import Testing
                 set out to {}
                 repeat with f in found
                     repeat with n in notes of f
-                        set end of out to (id of n) & "\t" & (name of n) & "\t" & ((creation date of n) as string) & "\t" & ((modification date of n) as string) & "\t" & ((shared of n) as string)
+                        set end of out to {id of n, name of n, creation date of n, modification date of n, shared of n}
                     end repeat
                 end repeat
                 return out

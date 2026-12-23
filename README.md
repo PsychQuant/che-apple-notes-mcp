@@ -12,7 +12,7 @@ macOS Apple Notes.app MCP Server — **SQLite fast read + AppleScript safe write
 
 **Why dual-track?** AppleScript round-trip is ~50 ms per call — fine for writes but painful for listing. SQLite direct read handles 1000+ notes in <10 ms. Writing to SQLite would corrupt CloudKit sync, so all writes stay on AppleScript.
 
-If Full Disk Access isn't granted, read tools automatically fall back to AppleScript (same result, slower).
+If Full Disk Access isn't granted, `list_folders`, `list_notes` and `get_note` ask Notes with AppleScript instead. That is slower, and the answer is not the same: see [Permissions](#permissions).
 
 ## Quick Start
 
@@ -120,7 +120,7 @@ Useful for launchd jobs, shell scripts, CI pipelines, and agents that prefer sub
 
 | Tool | Description |
 |------|-------------|
-| `list_folders` | List all folders across all accounts (iCloud / On My Mac). Supports `shared: bool?` filter (v0.2.0). |
+| `list_folders` | List the folders of all accounts in the Notes store (iCloud / On My Mac). Accounts that Notes keeps outside it, such as IMAP and Exchange, are named in a second text after the list. Supports `shared: bool?` filter (v0.2.0). |
 | `create_folder` | Create a new folder in an account |
 | `update_folder` | Rename a folder |
 | `delete_folder` | Delete an empty folder. A folder with notes or with another folder in it is refused |
@@ -247,11 +247,22 @@ Output returns **both** `body_text` and `body_html` for reads with `include_body
 | **Full Disk Access** (recommended) | SQLite fast reads | Manual — System Settings → Privacy & Security → Full Disk Access |
 
 Without Full Disk Access:
-- `list_folders`, `list_notes`, `get_note` fall back to AppleScript (same result, 50–500× slower)
-- `list_notes_quick`, `search_notes`, `get_share_metadata` error out (they require SQLite)
-- `list_folders` / `list_notes` / `search_notes` with `shared: true|false` throw `featureRequiresSQLite` — AppleScript fallback cannot honor the filter
+- `list_folders`, `list_notes` and `get_note` ask Notes with AppleScript, which is 50–500× slower. Each item has `source` `applescript`, and `missing_fields` with the names of the fields that only the store can fill:
 
-Only a missing permission has this effect. When the store cannot be read for another reason, for example because it is locked at that moment, the tool answers with an error that gives the reason, and the next call tries again.
+  | Tool | Missing |
+  |------|---------|
+  | `list_folders` | `is_hidden`, `parent_pk`, `sort_order` |
+  | `list_notes` | `account`, `locked`, `pinned`, `snippet`, `uuid` |
+  | `get_note` | `pinned`, `snippet`, `uuid` |
+
+  The other fields have the same names and forms on both routes. The `id` of a folder is the one of Notes (`x-coredata://…`) and not the one of the store; the folder tools take it.
+- `list_notes` has the notes of the folders with one name, which is `Notes` when `folder` is not given, in the order of Notes. `account` and `limit` work. `folder_id`, `pinned`, `locked`, `shared`, `sort`, the four date filters and `include_body` `true` are errors that name the argument
+- `list_notes_quick`, `search_notes`, `get_share_metadata` error out (they require SQLite)
+- `list_folders` with `shared: true|false` is an error too
+
+With Full Disk Access, the lists and `search_notes` read the Notes store, which does not have every account that Notes shows. IMAP and Exchange accounts are in an older store of Notes. The answer names these accounts in a second text after the list; with `--cli`, that text goes to the standard error. The list itself has the same form as without them.
+
+Only a missing permission leads to the answers from Notes. When the store cannot be read for another reason, for example because it is locked at that moment, the tool answers with an error that gives the reason, and the next call tries again.
 
 ## Same-Name Folder Disambiguation
 
@@ -266,9 +277,9 @@ When folder names collide across accounts (e.g., "Notes" on iCloud and On My Mac
 }
 ```
 
-`list_notes` with a `folder` name lists the notes of every folder that has this name. Give `account` for the folders of one account, or `folder_id` for one folder. Without Full Disk Access, `folder` is `Notes` when it is not given, only `account` and `limit` count (`shared` is refused), `Notes` and `notes` are the same name, and the answer does not tell the account of a note.
+`list_notes` with a `folder` name lists the notes of every folder that has this name. Give `account` for the folders of one account, or `folder_id` for one folder. Without Full Disk Access, `folder` is `Notes` when it is not given, `folder_id` is refused, `Notes` and `notes` are the same name, and the answer does not tell the account of a note.
 
-Available account names typically include `iCloud`, `On My Mac`, plus any configured accounts (Gmail, Yahoo, etc.). Use `list_folders` to inspect.
+Available account names typically include `iCloud`, `On My Mac`, plus any configured accounts (Gmail, Yahoo, etc.). `list_folders` shows them, and with Full Disk Access it names those that are not in the Notes store after the list.
 
 ## Known Limits
 

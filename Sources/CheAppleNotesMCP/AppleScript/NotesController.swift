@@ -82,14 +82,26 @@ final class NotesController {
             if let str = desc.stringValue { return [str] }
             return []
         }
-        var out: [String] = []
+        return Self.items(of: desc).compactMap(\.stringValue)
+    }
+
+    private static func items(of list: NSAppleEventDescriptor) -> [NSAppleEventDescriptor] {
         // AppleScript lists are 1-indexed. `1...0` would stop the process, so no range for an empty list.
-        for i in stride(from: 1, through: desc.numberOfItems, by: 1) {
-            if let item = desc.atIndex(i), let str = item.stringValue {
-                out.append(str)
+        stride(from: 1, through: list.numberOfItems, by: 1).compactMap(list.atIndex)
+    }
+
+    /// The answer to a script that lists something: a list with a list for each
+    /// row. The fields are not one text with something between them, because a
+    /// name can have any character. A row that cannot be read is an error; left
+    /// out, it would look as if Notes did not have it.
+    private func runReturningRows<Row>(_ source: String, fields: Int, _ read: ([NSAppleEventDescriptor]) -> Row?) throws -> [Row] {
+        try Self.items(of: run(source)).map { row in
+            let items = Self.items(of: row)
+            guard row.descriptorType == typeAEList, items.count == fields, let row = read(items) else {
+                throw ControllerError.unexpectedResult("a row of the list cannot be read")
             }
+            return row
         }
-        return out
     }
 
     // MARK: - Folders
@@ -102,16 +114,9 @@ final class NotesController {
     }
 
     func listFolders() throws -> [ASFolderRow] {
-        let lines = try runReturningList(NoteScriptBuilder.listFolders())
-        return lines.compactMap { line in
-            let parts = line.components(separatedBy: "\t")
-            guard parts.count == 4 else { return nil }
-            return ASFolderRow(
-                accountName: parts[0],
-                folderName: parts[1],
-                folderID: parts[2],
-                shared: parts[3] == "true"
-            )
+        try runReturningRows(NoteScriptBuilder.listFolders(), fields: 4) { items in
+            guard let account = items[0].stringValue, let name = items[1].stringValue, let id = items[2].stringValue else { return nil }
+            return ASFolderRow(accountName: account, folderName: name, folderID: id, shared: items[3].booleanValue)
         }
     }
 
@@ -178,22 +183,20 @@ final class NotesController {
     struct ASNoteRow {
         let id: String
         let title: String
-        let creationDate: String
-        let modificationDate: String
+        /// nil when Notes does not tell it.
+        let creationDate: Date?
+        let modificationDate: Date?
         let shared: Bool
     }
 
     func listNotesInFolder(_ folderName: String, account: String?, limit: Int?) throws -> [ASNoteRow] {
-        let lines = try runReturningList(NoteScriptBuilder.listNotesInFolder(
-            folderName: folderName, account: account, limit: limit
-        ))
-        return lines.compactMap { line in
-            let parts = line.components(separatedBy: "\t")
-            guard parts.count == 5 else { return nil }
+        let script = NoteScriptBuilder.listNotesInFolder(folderName: folderName, account: account, limit: limit)
+        return try runReturningRows(script, fields: 5) { items in
+            guard let id = items[0].stringValue, let title = items[1].stringValue else { return nil }
             return ASNoteRow(
-                id: parts[0], title: parts[1],
-                creationDate: parts[2], modificationDate: parts[3],
-                shared: parts[4] == "true"
+                id: id, title: title,
+                creationDate: items[2].dateValue, modificationDate: items[3].dateValue,
+                shared: items[4].booleanValue
             )
         }
     }
@@ -205,8 +208,9 @@ final class NotesController {
     struct ASNoteFull {
         let title: String
         let bodyHTML: String
-        let creationDate: String
-        let modificationDate: String
+        /// nil when Notes does not tell it.
+        let creationDate: Date?
+        let modificationDate: Date?
         let folderName: String
         let accountName: String
         let shared: Bool
@@ -231,15 +235,17 @@ final class NotesController {
     /// state of a note before it is changed. Throws when the note cannot be
     /// found or the response is malformed.
     func getNoteFull(id: String) throws -> ASNoteFull {
-        let parts = try runReturningList(NoteScriptBuilder.getNoteFull(id: id))
+        let items = try Self.items(of: run(NoteScriptBuilder.getNoteFull(id: id)))
+        // The dates are not text; every other field is.
+        let parts = items.indices.compactMap { [2, 3].contains($0) ? "" : items[$0].stringValue }
         guard parts.count == 10 else {
             throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 10")
         }
         return ASNoteFull(
             title: parts[0],
             bodyHTML: parts[1],
-            creationDate: parts[2],
-            modificationDate: parts[3],
+            creationDate: items[2].dateValue,
+            modificationDate: items[3].dateValue,
             folderName: parts[4],
             accountName: parts[5],
             shared: parts[6] == "true",

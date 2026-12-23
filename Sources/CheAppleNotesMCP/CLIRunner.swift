@@ -207,6 +207,10 @@ enum CLIRunner {
 
             let result = try await server.executeToolCall(name: toolName, arguments: mcpArgs)
             print(result)
+            // Not on the standard output, which has the JSON and nothing else.
+            if let notice = server.notice(after: toolName, arguments: mcpArgs) {
+                FileHandle.standardError.write(Data((notice + "\n").utf8))
+            }
         } catch {
             let errorJSON: [String: Any] = [
                 "error": true,
