@@ -40,7 +40,10 @@ enum NoteReference: Equatable {
 
 /// Turns the id a caller gives into the id that Notes accepts.
 struct NoteIDResolver {
-    let store: NotesStoreReader?
+    /// Asked only for an id that has to be looked up.
+    private let store: () throws -> NotesStoreReader?
+
+    init(store: @autoclosure @escaping () throws -> NotesStoreReader?) { self.store = store }
 
     /// - Returns: the store-form id. An `x-coredata` id that the store does not
     ///   know as one of its notes is returned unchanged: accounts outside iCloud
@@ -57,7 +60,7 @@ struct NoteIDResolver {
         }
         switch reference {
         case .uuid:
-            guard let store else {
+            guard let store = try store() else {
                 throw NotesServerError.featureRequiresSQLite("note lookup by UUID")
             }
             guard let note = try store.getNote(identifier: id, includeBody: false) else {
@@ -65,7 +68,7 @@ struct NoteIDResolver {
             }
             return note.appleScriptID
         case .coreData(let host, _, _):
-            guard let store, host != store.storeUUID else { return id }
+            guard let store = try store(), host != store.storeUUID else { return id }
             // The id goes to Notes as it is only when the store was read and does
             // not have the note. After a read that failed nobody knows that, and
             // a batch would change its first notes before Notes refuses this one.
@@ -79,13 +82,16 @@ struct NoteIDResolver {
 
 /// Turns the id of a folder that a caller gives into the id that Notes accepts.
 struct FolderIDResolver {
-    let store: NotesStoreReader?
+    /// Asked only for an id that has to be looked up.
+    private let store: () throws -> NotesStoreReader?
+
+    init(store: @autoclosure @escaping () throws -> NotesStoreReader?) { self.store = store }
 
     /// - Returns: the store-form id. An `x-coredata` id is returned unchanged:
     ///   only Notes can judge it, and it refuses the id of a note or an account.
     func resolve(_ id: String) throws -> String {
         guard case .uuid = NoteReference(id) else { return id }
-        guard let store else {
+        guard let store = try store() else {
             throw NotesServerError.featureRequiresSQLite("folder lookup by UUID")
         }
         let folders = try store.listFolders().filter { $0.identifier == id }

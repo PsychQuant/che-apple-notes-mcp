@@ -10,8 +10,7 @@ final class CheAppleNotesMCPServer {
     private let transport: StdioTransport
     let tools: [Tool]
 
-    private let capabilities: Capabilities
-    private var sqlite: NotesStoreReader?
+    private let store: NotesStore
     private let applescript: any NotesScripting
     private let undoStack = UndoStack()
     private let keepsUndoHistory: Bool
@@ -22,24 +21,8 @@ final class CheAppleNotesMCPServer {
         return f
     }()
 
-    init(keepsUndoHistory: Bool = true) async throws {
-        self.keepsUndoHistory = keepsUndoHistory
-        self.applescript = NotesController()
-        self.capabilities = Capabilities.detect()
-        if capabilities.sqliteReadable {
-            self.sqlite = try? NotesStoreReader()
-        }
-
-        self.tools = Self.defineTools()
-
-        self.server = Server(
-            name: AppVersion.name,
-            version: AppVersion.current,
-            capabilities: .init(tools: .init())
-        )
-        self.transport = StdioTransport()
-
-        await registerHandlers()
+    convenience init(keepsUndoHistory: Bool = true) async throws {
+        await self.init(store: NotesStore(), notes: NotesController(), keepsUndoHistory: keepsUndoHistory)
     }
 
     /// Test-only constructor — lets unit tests inject a nil or pre-built
@@ -50,13 +33,16 @@ final class CheAppleNotesMCPServer {
     /// The `sqlite` parameter is applied verbatim — passing `nil` forces the
     /// FDA-missing code path regardless of the host's real capabilities.
     /// `notes` stands in for Notes.app, so write tools can be tested without it.
-    init(
+    convenience init(
         sqlite: NotesStoreReader?, notes: any NotesScripting = NotesController(), keepsUndoHistory: Bool = true
     ) async {
+        await self.init(store: NotesStore(open: { sqlite }), notes: notes, keepsUndoHistory: keepsUndoHistory)
+    }
+
+    init(store: NotesStore, notes: any NotesScripting, keepsUndoHistory: Bool = true) async {
         self.keepsUndoHistory = keepsUndoHistory
         self.applescript = notes
-        self.capabilities = Capabilities.detect()
-        self.sqlite = sqlite
+        self.store = store
         self.tools = Self.defineTools()
         self.server = Server(
             name: AppVersion.name,
@@ -483,7 +469,7 @@ final class CheAppleNotesMCPServer {
         var sharedOnly: Bool? = nil
         if case .bool(let b)? = args["shared"] { sharedOnly = b }
 
-        if let sqlite {
+        if let sqlite = try store.reader() {
             let folders = try sqlite.listFolders(sharedOnly: sharedOnly)
                 .filter { accountFilter == nil || $0.accountName == accountFilter }
             return jsonify(folders.map(folderToDict))
@@ -511,7 +497,7 @@ final class CheAppleNotesMCPServer {
         let title = try requireString(args, "title")
         let account = args["account"]?.stringValue
         let id = try applescript.createFolder(title: title, account: account)
-        sqlite?.checkpoint()
+        store.checkpoint()
         return jsonify(["id": id, "title": title, "account": account ?? ""])
     }
 
@@ -519,14 +505,14 @@ final class CheAppleNotesMCPServer {
         let id = try requireString(args, "id")
         let title = try requireString(args, "title")
         _ = try applescript.renameFolder(id: folderIDForNotes(id), newTitle: title)
-        sqlite?.checkpoint()
+        store.checkpoint()
         return jsonify(["id": id, "title": title])
     }
 
     private func handleDeleteFolder(_ args: [String: Value]) throws -> String {
         let id = try requireString(args, "id")
         try applescript.deleteFolder(id: folderIDForNotes(id))
-        sqlite?.checkpoint()
+        store.checkpoint()
         return jsonify(["id": id, "deleted": true])
     }
 
@@ -547,6 +533,8 @@ final class CheAppleNotesMCPServer {
         if args["sort"]?.stringValue == "asc" { options.sortDescending = false }
         if case .bool(let b)? = args["shared"] { options.sharedOnly = b }
 
+        // Asked once: the permission can be given while the call runs.
+        let sqlite = try store.reader()
         // Several folders can have the name, in other accounts or inside other folders.
         if let folderName = args["folder"]?.stringValue, options.folderIdentifier == nil {
             if let sqlite {
@@ -611,7 +599,7 @@ final class CheAppleNotesMCPServer {
             throw NotesServerError.invalidArgument("range must be recent/today/this_week/pinned")
         }
 
-        if let sqlite {
+        if let sqlite = try store.reader() {
             let notes = try sqlite.listNotes(options: options)
             return jsonify(notes.map(noteToDict))
         }
@@ -620,7 +608,7 @@ final class CheAppleNotesMCPServer {
 
     private func handleGetNote(_ args: [String: Value]) throws -> String {
         let id = try requireNoteID(args)
-        if let sqlite, let note = try sqlite.getNote(identifier: id) {
+        if let sqlite = try store.reader(), let note = try sqlite.getNote(identifier: id) {
             var dict = noteToDict(note)
             // If body decode failed, fill via AppleScript
             if note.bodyDecodeError {
@@ -666,7 +654,7 @@ final class CheAppleNotesMCPServer {
             try applescript.createNote(title: title, bodyHTML: bodyHTML, folder: folder, account: account)
         }
         undoStack.record(.create(id: id))
-        sqlite?.checkpoint()
+        store.checkpoint()
         return jsonify([
             "id": id, "title": title, "folder": folder ?? "", "account": account ?? ""
         ] as [String: Any])
@@ -818,7 +806,7 @@ final class CheAppleNotesMCPServer {
         } catch where NotesController.mayHaveBeenDone(error) {
             let content = try? old?.get().content
             undoStack.record(.outcomeUnknown(description: description, old: content))
-            sqlite?.checkpoint()
+            store.checkpoint()
             throw OutcomeUnknown(cause: error, details: content.map { jsonify($0.fields) })
         }
     }
@@ -826,7 +814,7 @@ final class CheAppleNotesMCPServer {
     /// Record a write that worked, and tell the caller whether undo can revert it.
     private func finishWrite(_ operation: UndoStack.Operation, result: [String: Any]) -> String {
         undoStack.record(operation)
-        sqlite?.checkpoint()
+        store.checkpoint()
         var unavailable: String?
         if case .notCaptured(_, let reason, _) = operation { unavailable = reason }
         if !keepsUndoHistory { unavailable = Self.noHistory }
@@ -863,7 +851,7 @@ final class CheAppleNotesMCPServer {
         var sharedOnly: Bool? = nil
         if case .bool(let b)? = args["shared"] { sharedOnly = b }
 
-        if let sqlite {
+        if let sqlite = try store.reader() {
             let results = try sqlite.searchNotes(
                 keywords: keywords,
                 matchAll: matchAll,
@@ -879,7 +867,7 @@ final class CheAppleNotesMCPServer {
 
     private func handleGetShareMetadata(_ args: [String: Value]) throws -> String {
         let identifier = try requireString(args, "identifier")
-        guard let sqlite else {
+        guard let sqlite = try store.reader() else {
             throw NotesServerError.featureRequiresSQLite("get_share_metadata")
         }
         // ZICINVITATION.ZROOTOBJECT joins by ZIDENTIFIER (UUID). An x-coredata://
@@ -935,7 +923,7 @@ final class CheAppleNotesMCPServer {
                 account: obj["account"]?.stringValue
             ))
         }
-        defer { sqlite?.checkpoint() }
+        defer { store.checkpoint() }
         var ids: [String] = []
         for (index, entry) in entries.enumerated() {
             do {
@@ -963,7 +951,7 @@ final class CheAppleNotesMCPServer {
         let folder = try requireString(args, "folder")
         let account = args["account"]?.stringValue
 
-        defer { sqlite?.checkpoint() }
+        defer { store.checkpoint() }
         for (index, id) in ids.enumerated() {
             do {
                 try applescript.moveNote(id: id, toFolderName: folder, account: account)
@@ -982,7 +970,7 @@ final class CheAppleNotesMCPServer {
             throw NotesServerError.invalidArgument("ids must be an array")
         }
         let ids = try resolveNoteIDs(idsArr)
-        defer { sqlite?.checkpoint() }
+        defer { store.checkpoint() }
         var deleted: [String] = []
         var alreadyThere: [String] = []
         for (index, id) in ids.enumerated() {
@@ -1035,7 +1023,7 @@ final class CheAppleNotesMCPServer {
             let outcome = try applescript.revert(op)
             if let id = op.noteID, let newID = outcome.newID { undoStack.replaceNote(id, with: newID) }
             undoStack.completeUndo()
-            sqlite?.checkpoint()
+            store.checkpoint()
             var result: [String: Any] = ["undone": true, "operation": op.humanDescription]
             if let newID = outcome.newID { result["restored_as"] = newID }
             if let limit = outcome.limit { result["undo_limit"] = limit }
@@ -1099,7 +1087,7 @@ final class CheAppleNotesMCPServer {
             throw error
         }
         undoStack.completeRedo(redone)
-        sqlite?.checkpoint()
+        store.checkpoint()
         var result: [String: Any] = ["redone": true, "operation": op.humanDescription]
         result["undo_limit"] = redone.undoLimit
         return jsonify(result)
@@ -1239,17 +1227,17 @@ final class CheAppleNotesMCPServer {
     }
 
     private func folderIDForNotes(_ id: String) throws -> String {
-        try FolderIDResolver(store: sqlite).resolve(id)
+        try FolderIDResolver(store: self.store.reader()).resolve(id)
     }
 
     private func requireNoteID(_ args: [String: Value]) throws -> String {
-        try NoteIDResolver(store: sqlite).resolve(requireString(args, "id"))
+        try NoteIDResolver(store: self.store.reader()).resolve(requireString(args, "id"))
     }
 
     /// Each note once, in the order given. Two forms of one id are one note, and
     /// deleting a note twice removes it for good. Notes ignores letter case.
     private func resolveNoteIDs(_ values: [Value]) throws -> [String] {
-        let resolver = NoteIDResolver(store: sqlite)
+        let resolver = NoteIDResolver(store: try self.store.reader())
         var seen: Set<String> = []
         let ids = try values.enumerated().map { index, value in
             guard case .string(let id) = value else {
