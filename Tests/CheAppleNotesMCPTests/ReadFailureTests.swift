@@ -28,9 +28,13 @@ private struct ReadClient: @unchecked Sendable {
     init() throws {
         directory = try TemporaryDirectory()
         _ = try TestStore.makeReader(in: directory)
+        // The note has the time of the test, so that `recent` finds it.
+        let now = Int(Date().timeIntervalSinceReferenceDate)
         try change([
             "ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZPARENT INTEGER",
-            "ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZSORTORDER INTEGER"
+            "ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZSORTORDER INTEGER",
+            "UPDATE ZICCLOUDSYNCINGOBJECT SET ZPARENT = 2, ZSERVERSHAREDATA = X'01' WHERE Z_PK = 4",
+            "UPDATE ZICCLOUDSYNCINGOBJECT SET ZCREATIONDATE1 = \(now), ZMODIFICATIONDATE1 = \(now) WHERE Z_PK = 3"
         ])
     }
 
@@ -177,6 +181,7 @@ private struct ReadClient: @unchecked Sendable {
         var single: [Int: String] = [:]
         for (index, read) in Self.reads.enumerated() { single[index] = await client.call(read.tool, read.arguments) }
         #expect(!single.values.contains { $0.hasPrefix("Error") })
+        #expect(single[4]?.contains("Groceries") == true, "list_notes_quick with recent")
         for _ in 0..<500 {
             let answers = await withTaskGroup(of: (Int, String).self) { group in
                 for (index, read) in Self.reads.enumerated() {
@@ -189,19 +194,23 @@ private struct ReadClient: @unchecked Sendable {
     }
 
     /// No read tool uses these two. A tool that changes notes ends with a checkpoint.
+    /// The test holds the connection, as a call that reads does, so that a use that
+    /// does not wait for its turn is seen every time and not only when two calls meet.
     @Test(arguments: ["checkpoint", "listAccounts"])
-    func theOtherUsesOfTheConnectionTakeTheirTurn(use: String) async throws {
+    func theOtherUsesOfTheConnectionTakeTheirTurn(use: String) throws {
         nonisolated(unsafe) let reader = try NotesStoreReader(at: url)
-        await withTaskGroup(of: Bool.self) { group in
-            for _ in 0..<4_000 {
-                group.addTask {
-                    if use == "checkpoint" { reader.checkpoint(); return true }
-                    return (try? reader.listAccounts().map(\.name)) == ["Home"]
-                }
-                group.addTask { (try? reader.listNotes().map(\.title)) == ["Groceries"] }
-            }
-            for await right in group { #expect(right) }
+        let started = DispatchSemaphore(value: 0)
+        let done = DispatchSemaphore(value: 0)
+        reader.lock.lock()
+        Thread.detachNewThread {
+            started.signal()
+            if use == "checkpoint" { reader.checkpoint() } else { _ = try? reader.listAccounts() }
+            done.signal()
         }
+        #expect(started.wait(timeout: .now() + 10) == .success)
+        #expect(done.wait(timeout: .now() + 0.5) == .timedOut)
+        reader.lock.unlock()
+        #expect(done.wait(timeout: .now() + 10) == .success)
     }
 
     // spectra-scenario: notes-store-reading / Calls read the store at the same time / failed read next to one that succeeds

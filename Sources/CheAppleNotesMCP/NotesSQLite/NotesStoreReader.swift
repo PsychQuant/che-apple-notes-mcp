@@ -12,7 +12,7 @@ final class NotesStoreReader {
     /// its end, because `sqlite3_errmsg` tells the error of the last call on
     /// `db`, whichever thread made it. It must not call another function that
     /// takes the lock.
-    private let lock = NSLock()
+    let lock = NSLock()
     private let path: String
     private var entityIDs: [String: Int32] = [:]
     /// nil when the database does not say; ids then fall back to the note UUID.

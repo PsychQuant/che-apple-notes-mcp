@@ -24,7 +24,7 @@ protocol NotesScripting: AnyObject {
 
     // Undo
     func noteExists(id: String) throws -> Bool
-    /// Also takes a note out of Recently Deleted. Returns the note's id.
+    /// Also takes a note out of Recently Deleted. The note keeps its id.
     func moveNote(id: String, toFolderID: String) throws
     /// Writes the body first and the title after it, because writing the body
     /// makes Notes take the title from the first line.

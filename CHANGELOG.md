@@ -41,7 +41,7 @@ Arguments that a tool cannot use are errors now, and `delete_note` no longer los
 
 ### Changed
 
-- A list or an object for an argument that has to be text is an error that names the argument, and nothing is done. It counted as not given: `create_note` made a note without its body and reported success, `update_note` changed only the title, and `create_notes_batch` made notes that were `Untitled`, empty or in the default folder. `list_notes` left out the filter, so it answered with the notes of every folder. This holds for every tool, over MCP and with JSON on the standard input of `--cli`. (#54, #35)
+- A list or an object for an argument that has to be text is an error that names the argument, and nothing is done. It counted as not given: `create_note` made a note without its body and reported success, `update_note` changed only the title, and `create_notes_batch` made notes that were `Untitled`, empty or in the default folder. `list_notes` left out the filter, so it answered with the notes of every folder. This holds for every tool, over MCP and with the JSON that `--cli` takes, on the standard input or as the value of an option such as `--notes`. (#54, #35)
 - `list_notes` with a `created_after`, `created_before`, `modified_after` or `modified_before` that it cannot read is an error that names the argument. It left out the filter and answered with the notes of every date, also for a date without a time such as `2030-01-01`. The date needs a time and a time zone, for example `2030-01-01T00:00:00Z`. (#34)
 - `delete_note` no longer removes a note permanently that goes to Recently Deleted, by hand in Notes or by sync, just after the tool read it. It said that `undo` was available, although the note was gone. Now the note stays in Recently Deleted, and the answer has `deleted: false` with a `reason`. When Notes does not tell the folder at that point, the call is an error and nothing is deleted. A note that is in Recently Deleted when the tool reads it is still deleted permanently. (#69)
 
@@ -151,7 +151,7 @@ Corrections in the read tools, `update_note`, `undo` and `redo`, and `list_folde
 
 - On macOS 27, `list_notes` with a `folder` filter fails with `no such column: f.ZISHIDDENNOTECONTAINER`. `list_folders` uses the same query. `list_notes` without the filter works. (#12)
 - Two read calls that overlap can stop the server, and the undo history is lost with it. (#19)
-- `create_notes_batch` with an empty `notes` list stops the server. (#15)
+- Without Full Disk Access, `list_notes` for a folder without notes stops the server. (#15)
 - With `--cli`, a JSON null counts as an empty text: `update_note` with a null body empties the note, and `--cli` has no undo. (#23)
 - `update_note` with a title and a body: the title becomes the first line of the body. (#13)
 - A write that times out after Notes did it is not in the undo history, so the next `undo` reverts an older write. (#16)
