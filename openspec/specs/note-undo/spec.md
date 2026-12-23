@@ -769,8 +769,14 @@ Notes can answer a write with an error, or not in time, after it made the change
 ##### Example: failed write to a locked note
 
 - **GIVEN** note PK 3 locked, with title `Groceries`, and a Notes that answers every write with error -1712
-- **WHEN** `update_note` sets a title, or a title and a body, or `delete_note` deletes the note
-- **THEN** the error has `Groceries` in `captured_title` and no `captured_body_html`
+- **WHEN** `update_note` sets a title, or a title and a body, or `delete_note` deletes the note, and then `undo` is called
+- **THEN** the error and the answer of `undo` have `Groceries` in `captured_title` and no `captured_body_html`
+
+##### Example: read before the write fails too
+
+- **GIVEN** the store and the note `Older` of the first example, and a Notes that answers every read with error -1712 and answers each write as in that example
+- **WHEN** each of its first four calls is made, and then, when Notes answers in time again, `undo` twice
+- **THEN** the call is an error that has -1712, says that the change may have been made and has no title and no body; the first `undo` changes nothing; the second moves `Older` to Recently Deleted
 
 ##### Example: nothing left to redo
 
