@@ -199,12 +199,15 @@ private struct ReadClient: @unchecked Sendable {
     @Test(arguments: ["checkpoint", "listAccounts"])
     func theOtherUsesOfTheConnectionTakeTheirTurn(use: String) throws {
         nonisolated(unsafe) let reader = try NotesStoreReader(at: url)
+        let started = DispatchSemaphore(value: 0)
         let done = DispatchSemaphore(value: 0)
         reader.lock.lock()
         Thread.detachNewThread {
+            started.signal()
             if use == "checkpoint" { reader.checkpoint() } else { _ = try? reader.listAccounts() }
             done.signal()
         }
+        #expect(started.wait(timeout: .now() + 10) == .success)
         #expect(done.wait(timeout: .now() + 0.5) == .timedOut)
         reader.lock.unlock()
         #expect(done.wait(timeout: .now() + 10) == .success)

@@ -300,6 +300,7 @@ private struct ConcurrentClient: @unchecked Sendable {
         for _ in 1...2 { #expect(try await call(server, "undo")["undone"] as? Bool == true) }
         notes.notes[TestStore.noteID]?.folderID = FakeNotes.trashID
         let writes = notes.writes
+        let deletesWithLook = notes.deletesWithLook
 
         switch look {
         case .inRecentlyDeleted: break
@@ -315,6 +316,7 @@ private struct ConcurrentClient: @unchecked Sendable {
             #expect(try await call(server, "redo")["redone"] as? Bool == false)
         }
 
+        #expect(notes.deletesWithLook == deletesWithLook, "the first look is enough, so Notes gets no script that deletes")
         #expect(notes.writes == writes)
         #expect(notes.notes == before)
         let history = try await call(server, "undo_history")
