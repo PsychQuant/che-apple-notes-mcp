@@ -11,9 +11,8 @@ import Testing
             )
             try await settleForNotesFlush()
 
-            // Pull the raw ZIDENTIFIER (uuid field) — get_share_metadata joins
-            // ZICINVITATION.ZROOTOBJECT by ZIDENTIFIER, not by the x-coredata
-            // URL form exposed as `id`.
+            // The raw ZIDENTIFIER (uuid field): get_share_metadata joins
+            // ZICINVITATION.ZROOTOBJECT by it.
             let list = try await client.callTool(
                 name: "list_notes",
                 arguments: #"{"folder_id":"\#(fixture.id)"}"#
@@ -64,11 +63,10 @@ import Testing
         }
     }
 
-    @Test func getShareMetadataRejectsXCoreDataURL() async throws {
-        // Spec-negative: caller must pass the raw ZIDENTIFIER UUID. The
-        // AppleScript URL form (x-coredata://<store>/ICNote/p<PK>) is the
-        // output of list_notes.id / get_note.id but does not embed ZIDENTIFIER;
-        // the server must refuse loudly rather than silently return notShared.
+    @Test func getShareMetadataTakesTheListedIDAndRejectsAnUnknownURL() async throws {
+        // `id` of the read tools is x-coredata://<store>/ICNote/p<PK>. A URL that
+        // names no note in the store must be refused rather than answered with
+        // notShared.
         try await withFixtureFolder { client, fixture in
             _ = try await client.callTool(
                 name: "create_note",
@@ -93,8 +91,14 @@ import Testing
                 name: "get_share_metadata",
                 arguments: #"{"identifier":"\#(target.id)"}"#
             )
-            #expect(meta.isError)
-            #expect(meta.text.contains("raw ZIDENTIFIER"))
+            #expect(!meta.isError)
+            #expect(meta.text.contains("isShared"))
+
+            let unknown = try await client.callTool(
+                name: "get_share_metadata",
+                arguments: #"{"identifier":"x-coredata://NO-SUCH-STORE/ICNote/p1"}"#
+            )
+            #expect(unknown.isError)
         }
     }
 

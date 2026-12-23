@@ -68,8 +68,6 @@ enum NoteScriptBuilder {
     // MARK: - Notes (write)
 
     static func createNote(title: String, bodyHTML: String, folderName: String?, account: String?) -> String {
-        var props = "{name:\(AppleScriptEscape.quote(title)), body:\(AppleScriptEscape.quote(bodyHTML))}"
-        _ = props  // silence unused-var if target changes
         let target: String
         switch (folderName, account) {
         case (let f?, let a?):
@@ -236,20 +234,104 @@ enum NoteScriptBuilder {
         """
     }
 
-    /// Single-roundtrip metadata + body fetch, used when SQLite is unavailable.
-    /// Returns tab-separated values: title \t body_html \t creation_date \t
-    /// modification_date \t folder_name \t account_name \t shared. Fields are
-    /// separated by \t because AppleScript records are awkward to parse from
-    /// NSAppleEventDescriptor.
+    /// Single-roundtrip metadata + body fetch. Returns a list of text items, not
+    /// tab-separated text, because a body can contain a tab: title, body_html,
+    /// creation_date, modification_date, folder_name, account_name, shared,
+    /// folder_id, locked, folder_is_top_level (empty when not known).
+    ///
+    /// The container of a note in a nested folder is a folder whose container is
+    /// again a folder, so the account is found by walking up.
     static func getNoteFull(id: String) -> String {
         """
         tell application "Notes"
-            set n to note id \(AppleScriptEscape.quote(id))
-            set f to container of n
-            set a to container of f
-            return (name of n) & "\t" & (body of n) & "\t" & ((creation date of n) as string) & "\t" & ((modification date of n) as string) & "\t" & (name of f) & "\t" & (name of a) & "\t" & ((shared of n) as string)
+            try
+                set p to properties of note id \(AppleScriptEscape.quote(id))
+                set isLocked to password protected of p
+                set noteBody to ""
+                if not isLocked then set noteBody to body of p
+            on error
+                set n to note id \(AppleScriptEscape.quote(id))
+                set isLocked to password protected of n
+                set noteBody to ""
+                if not isLocked then set noteBody to body of n
+                set c to missing value
+                try
+                    set c to container of n
+                end try
+                set p to {name:name of n, creation date:creation date of n, modification date:modification date of n, shared:shared of n, container:c}
+            end try
+            set folderName to ""
+            set folderID to ""
+            set accountName to ""
+            set isTopLevel to ""
+            try
+                set f to properties of (container of p)
+                set folderName to name of f
+                set folderID to id of f
+                set a to container of f
+                set isTopLevel to (class of a is not folder) as string
+                repeat while class of a is folder
+                    set a to container of a
+                end repeat
+                set accountName to name of a
+            end try
+            return {name of p, noteBody, (creation date of p) as string, (modification date of p) as string, folderName, accountName, (shared of p) as string, folderID, isLocked as string, isTopLevel}
         end tell
         """
+    }
+
+    // MARK: - Notes (undo)
+
+    static func noteExists(id: String) -> String {
+        """
+        tell application "Notes"
+            return (exists note id \(AppleScriptEscape.quote(id))) as string
+        end tell
+        """
+    }
+
+    static func moveNote(id: String, toFolderID: String) -> String {
+        """
+        tell application "Notes"
+            move note id \(AppleScriptEscape.quote(id)) to folder id \(AppleScriptEscape.quote(toFolderID))
+            return id of note id \(AppleScriptEscape.quote(id))
+        end tell
+        """
+    }
+
+    /// The body goes first: writing it makes Notes take the title from the
+    /// first line.
+    static func restoreNote(id: String, title: String, bodyHTML: String?) -> String {
+        var lines = [
+            "tell application \"Notes\"",
+            "    set n to note id \(AppleScriptEscape.quote(id))"
+        ]
+        if let bodyHTML {
+            lines.append("    set body of n to \(AppleScriptEscape.quote(bodyHTML))")
+        }
+        lines += restoreTitle(title)
+        lines += ["    return id of n", "end tell"]
+        return lines.joined(separator: "\n")
+    }
+
+    /// The body that Notes returns starts with the title line, so the note is
+    /// made from the body alone; giving the title too would repeat that line.
+    static func recreateNote(title: String, bodyHTML: String, folderID: String) -> String {
+        let lines = [
+            "tell application \"Notes\"",
+            "    set n to make new note with properties {body:\(AppleScriptEscape.quote(bodyHTML))} at folder id \(AppleScriptEscape.quote(folderID))"
+        ] + restoreTitle(title) + ["    return id of n", "end tell"]
+        return lines.joined(separator: "\n")
+    }
+
+    /// Compares code points: for AppleScript `…` is equal to three dots, and a
+    /// full-width letter to a half-width one, also when it is considering case.
+    private static func restoreTitle(_ title: String) -> [String] {
+        [
+            "    set newTitle to \(AppleScriptEscape.quote(title))",
+            "    set currentTitle to name of n",
+            "    if id of currentTitle is not id of newTitle then set name of n to newTitle"
+        ]
     }
 
     // MARK: - Batch

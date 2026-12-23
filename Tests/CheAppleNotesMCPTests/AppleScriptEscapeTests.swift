@@ -11,8 +11,9 @@ import Testing
         #expect(AppleScriptEscape.quote("say \"hi\"") == "\"say \\\"hi\\\"\"")
     }
 
-    @Test func newlineBecomesReturnConcatenation() {
-        #expect(AppleScriptEscape.quote("line1\nline2") == "\"line1\" & return & \"line2\"")
+    /// One term per line would make AppleScript run out of stack on a long text.
+    @Test func newlineStaysInsideTheLiteral() {
+        #expect(AppleScriptEscape.quote("line1\nline2") == "\"line1\\rline2\"")
     }
 
     @Test func emptyStringRoundTrips() {
@@ -28,8 +29,13 @@ import Testing
         #expect(AppleScriptEscape.quote("\"") == "\"\\\"\"")
     }
 
-    @Test func multipleNewlinesProduceMultipleReturns() {
-        #expect(AppleScriptEscape.quote("a\nb\nc") == "\"a\" & return & \"b\" & return & \"c\"")
+    @Test func aBackslashBeforeALetterIsNotReadAsANewline() {
+        #expect(AppleScriptEscape.quote("a\\rb\nc") == "\"a\\\\rb\\rc\"")
+    }
+
+    /// For Swift the quote and the mark are one character, not equal to a quote.
+    @Test func aQuoteBeforeACombiningMarkIsEscaped() {
+        #expect(Array(AppleScriptEscape.quote("\"\u{301}").unicodeScalars) == ["\"", "\\", "\"", "\u{301}", "\""])
     }
 
     @Test func nullByteIsStripped() {

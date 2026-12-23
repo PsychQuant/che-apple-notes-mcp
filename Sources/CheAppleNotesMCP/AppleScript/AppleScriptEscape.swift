@@ -4,27 +4,29 @@ import Foundation
 /// double-quoted literals.
 enum AppleScriptEscape {
 
-    /// Turn `Hello "world"\n` into `Hello \"world\"\n` as AppleScript will see it
-    /// (i.e., backslash-escape quotes and backslashes; keep actual newlines as
-    /// `\n` literal by concatenating with `return`).
+    /// One literal, whatever the length: a term for each line, joined with
+    /// `& return &`, makes AppleScript run out of stack at about 4,500 lines.
+    /// A line break becomes `\r`, the value of `return`.
     ///
-    /// AppleScript does NOT interpret `\n` inside string literals — embedded
-    /// newlines must be built with `& return & ` concatenation. We handle this
-    /// by splitting on `\n` and joining with `& return &`.
+    /// The text is read scalar by scalar, as AppleScript reads it. For Swift a
+    /// quote and a combining mark after it are one character, which is not equal
+    /// to a quote; it would stay unescaped and end the literal.
     static func quote(_ s: String) -> String {
-        let parts = s.components(separatedBy: "\n")
-        if parts.count == 1 {
-            return "\"\(escapeSingleLine(parts[0]))\""
+        var literal = String.UnicodeScalarView("\"".unicodeScalars)
+        for scalar in s.unicodeScalars {
+            switch scalar {
+            // One scalar at a time: `append(contentsOf:)` copies the whole text.
+            case "\n":
+                literal.append("\\")
+                literal.append("r")
+            case "\\", "\"":
+                literal.append("\\")
+                literal.append(scalar)
+            case "\0": continue  // would end the source
+            default: literal.append(scalar)
+            }
         }
-        return parts
-            .map { "\"\(escapeSingleLine($0))\"" }
-            .joined(separator: " & return & ")
-    }
-
-    private static func escapeSingleLine(_ s: String) -> String {
-        s.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            // Tab can appear — AppleScript accepts tab inside string literals literally.
-            .replacingOccurrences(of: "\u{0000}", with: "")  // null byte would terminate
+        literal.append("\"")
+        return String(literal)
     }
 }

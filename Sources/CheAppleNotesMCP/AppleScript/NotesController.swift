@@ -19,12 +19,44 @@ final class NotesController {
                 return "Unexpected AppleScript result: \(detail)"
             }
         }
+
+        /// Notes says that the note or folder does not exist ("Can't get …").
+        /// Other errors, a timeout for example, can go away by themselves.
+        var isNoSuchObject: Bool {
+            if case .executionFailed(number: -1728, _) = self { return true }
+            return false
+        }
+
+        /// Notes did not answer in time. It may still have done what was asked.
+        var isTimeout: Bool {
+            if case .executionFailed(number: -1712, _) = self { return true }
+            return false
+        }
     }
 
     // MARK: - Run
 
+    private let runScript: (String) throws -> NSAppleEventDescriptor
+
+    /// - Parameter runScript: how a script is executed. Tests give their own.
+    init(runScript: @escaping (String) throws -> NSAppleEventDescriptor = NotesController.execute) {
+        self.runScript = runScript
+    }
+
+    /// Run AppleScript on the main thread. The server handles tool calls on the
+    /// Swift concurrency pool; an Apple event sent from there gets its reply many
+    /// seconds late, or not before the timeout, although Notes answers at once.
+    static func onMainThread<T>(_ work: () throws -> T) rethrows -> T {
+        if Thread.isMainThread { return try work() }
+        return try DispatchQueue.main.sync(execute: work)
+    }
+
     @discardableResult
     func run(_ source: String) throws -> NSAppleEventDescriptor {
+        try Self.onMainThread { try runScript(source) }
+    }
+
+    static func execute(_ source: String) throws -> NSAppleEventDescriptor {
         guard let script = NSAppleScript(source: source) else {
             throw ControllerError.unexpectedResult("failed to compile AppleScript")
         }
@@ -156,16 +188,30 @@ final class NotesController {
         let folderName: String
         let accountName: String
         let shared: Bool
+        /// Empty when Notes does not tell the folder of the note.
+        let folderID: String
+        /// `bodyHTML` is empty for a locked note.
+        let locked: Bool
+        /// Whether the folder is directly in the account; nil when Notes does not tell.
+        let folderIsTopLevel: Bool?
+
+        /// nil when Notes does not tell. The name does not depend on the language
+        /// of the system. Notes refuses a second folder of that name directly in
+        /// an account, but not inside another folder.
+        var isInRecentlyDeleted: Bool? {
+            guard !folderName.isEmpty else { return nil }
+            return folderName == "Recently Deleted" ? folderIsTopLevel : false
+        }
     }
 
     /// Fetch full note metadata + body in one AppleScript roundtrip.
-    /// Used when SQLite is unavailable (FDA not granted). Returns nil if the
-    /// note cannot be found or the response is malformed.
+    /// Used when SQLite is unavailable (FDA not granted), and to capture the
+    /// state of a note before it is changed. Throws when the note cannot be
+    /// found or the response is malformed.
     func getNoteFull(id: String) throws -> ASNoteFull {
-        let raw = try runReturningString(NoteScriptBuilder.getNoteFull(id: id))
-        let parts = raw.components(separatedBy: "\t")
-        guard parts.count == 7 else {
-            throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 7")
+        let parts = try runReturningList(NoteScriptBuilder.getNoteFull(id: id))
+        guard parts.count == 10 else {
+            throw ControllerError.unexpectedResult("getNoteFull returned \(parts.count) fields, expected 10")
         }
         return ASNoteFull(
             title: parts[0],
@@ -174,8 +220,31 @@ final class NotesController {
             modificationDate: parts[3],
             folderName: parts[4],
             accountName: parts[5],
-            shared: parts[6] == "true"
+            shared: parts[6] == "true",
+            folderID: parts[7],
+            locked: parts[8] == "true",
+            folderIsTopLevel: parts[9].isEmpty ? nil : parts[9] == "true"
         )
+    }
+
+    // MARK: - Notes (undo)
+
+    func noteExists(id: String) throws -> Bool {
+        try runReturningString(NoteScriptBuilder.noteExists(id: id)) == "true"
+    }
+
+    func moveNote(id: String, toFolderID: String) throws -> String {
+        try runReturningString(NoteScriptBuilder.moveNote(id: id, toFolderID: toFolderID))
+    }
+
+    func restoreNote(id: String, title: String, bodyHTML: String?) throws {
+        _ = try runReturningString(NoteScriptBuilder.restoreNote(id: id, title: title, bodyHTML: bodyHTML))
+    }
+
+    func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
+        try runReturningString(NoteScriptBuilder.recreateNote(
+            title: title, bodyHTML: bodyHTML, folderID: folderID
+        ))
     }
 
     // MARK: - Batch

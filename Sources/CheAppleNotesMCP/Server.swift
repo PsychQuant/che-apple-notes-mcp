@@ -12,8 +12,9 @@ final class CheAppleNotesMCPServer {
 
     private let capabilities: Capabilities
     private var sqlite: NotesStoreReader?
-    private let applescript = NotesController()
+    private let applescript: any NotesScripting
     private let undoStack = UndoStack()
+    private let keepsUndoHistory: Bool
 
     private let iso8601: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
@@ -21,7 +22,9 @@ final class CheAppleNotesMCPServer {
         return f
     }()
 
-    init() async throws {
+    init(keepsUndoHistory: Bool = true) async throws {
+        self.keepsUndoHistory = keepsUndoHistory
+        self.applescript = NotesController()
         self.capabilities = Capabilities.detect()
         if capabilities.sqliteReadable {
             self.sqlite = try? NotesStoreReader()
@@ -46,7 +49,12 @@ final class CheAppleNotesMCPServer {
     ///
     /// The `sqlite` parameter is applied verbatim — passing `nil` forces the
     /// FDA-missing code path regardless of the host's real capabilities.
-    init(sqlite: NotesStoreReader?) async {
+    /// `notes` stands in for Notes.app, so write tools can be tested without it.
+    init(
+        sqlite: NotesStoreReader?, notes: any NotesScripting = NotesController(), keepsUndoHistory: Bool = true
+    ) async {
+        self.keepsUndoHistory = keepsUndoHistory
+        self.applescript = notes
         self.capabilities = Capabilities.detect()
         self.sqlite = sqlite
         self.tools = Self.defineTools()
@@ -170,11 +178,11 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "get_note",
-                description: "Fetch a single note by id with full body (text + HTML) and metadata. Locked notes return metadata only.",
+                description: "Fetch a single note by id with full body (text + HTML) and metadata. Locked notes return metadata only. When SQLite is available, body_html is an approximation without formatting, lists or images, and can lag a few seconds behind a write; do not write it back with update_note if the formatting matters.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "id": .object(["type": .string("string"), "description": .string("Note id (x-coredata://...)")])
+                        "id": .object(["type": .string("string"), "description": .string("Note id, as returned by list_notes, get_note or create_note. The note's uuid also works when SQLite is available.")])
                     ]),
                     "required": .array([.string("id")])
                 ]),
@@ -198,11 +206,11 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "update_note",
-                description: "Update a note's title and/or body. Only fields provided are changed.",
+                description: "Update a note's title and/or body. Only fields provided are changed. Replacing the body removes the attachments of the note, and undo does not bring them back. The result says whether undo can restore the old values (undo_available) and what it may not bring back (undo_limit).",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "id": .object(["type": .string("string"), "description": .string("Note id")]),
+                        "id": .object(["type": .string("string"), "description": .string("Note id, as returned by list_notes, get_note or create_note. The note's uuid also works when SQLite is available.")]),
                         "title": .object(["type": .string("string"), "description": .string("New title (optional)")]),
                         "body_text": .object(["type": .string("string"), "description": .string("New plaintext body")]),
                         "body_html": .object(["type": .string("string"), "description": .string("New HTML body")])
@@ -213,11 +221,11 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "delete_note",
-                description: "Delete a note permanently. Captures title+body+folder for undo.",
+                description: "Move a note to Recently Deleted. undo puts it back in the folder it was in. A note that is already in Recently Deleted is deleted permanently.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "id": .object(["type": .string("string"), "description": .string("Note id")])
+                        "id": .object(["type": .string("string"), "description": .string("Note id, as returned by list_notes, get_note or create_note. The note's uuid also works when SQLite is available.")])
                     ]),
                     "required": .array([.string("id")])
                 ]),
@@ -229,7 +237,7 @@ final class CheAppleNotesMCPServer {
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "id": .object(["type": .string("string"), "description": .string("Note id")]),
+                        "id": .object(["type": .string("string"), "description": .string("Note id, as returned by list_notes, get_note or create_note. The note's uuid also works when SQLite is available.")]),
                         "folder": .object(["type": .string("string"), "description": .string("Destination folder name")]),
                         "account": .object(["type": .string("string"), "description": .string("Destination account (optional)")])
                     ]),
@@ -262,7 +270,7 @@ final class CheAppleNotesMCPServer {
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "id": .object(["type": .string("string"), "description": .string("Note id (x-coredata://... URL form from list_notes/get_note output)")])
+                        "id": .object(["type": .string("string"), "description": .string("Note id, as returned by list_notes, get_note or create_note. The note's uuid also works when SQLite is available.")])
                     ]),
                     "required": .array([.string("id")])
                 ]),
@@ -288,7 +296,7 @@ final class CheAppleNotesMCPServer {
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "identifier": .object(["type": .string("string"), "description": .string("Note or folder ZIDENTIFIER (UUID form) — the raw identifier, not the AppleScript x-coredata:// URL")])
+                        "identifier": .object(["type": .string("string"), "description": .string("Id or uuid of a note, as returned by list_notes or get_note, or the UUID of a folder")])
                     ]),
                     "required": .array([.string("identifier")])
                 ]),
@@ -313,11 +321,11 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "move_notes_batch",
-                description: "Move multiple notes to the same destination folder.",
+                description: "Move multiple notes to the same destination folder. undo does not cover this tool.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "ids": .object(["type": .string("array"), "description": .string("Array of note ids")]),
+                        "ids": .object(["type": .string("array"), "description": .string("Array of note ids, in the forms that delete_note takes")]),
                         "folder": .object(["type": .string("string"), "description": .string("Destination folder")]),
                         "account": .object(["type": .string("string"), "description": .string("Destination account")])
                     ]),
@@ -327,11 +335,11 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "delete_notes_batch",
-                description: "Delete multiple notes.",
+                description: "Move multiple notes to Recently Deleted. A note that is already there is deleted permanently; a note that is named twice counts once. undo does not cover this tool.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "ids": .object(["type": .string("array"), "description": .string("Array of note ids")])
+                        "ids": .object(["type": .string("array"), "description": .string("Array of note ids, in the forms that delete_note takes")])
                     ]),
                     "required": .array([.string("ids")])
                 ]),
@@ -341,7 +349,7 @@ final class CheAppleNotesMCPServer {
             // Undo/redo
             Tool(
                 name: "undo",
-                description: "Undo the most recent write operation (in-memory stack, process-local).",
+                description: "Undo the most recent create_note, update_note, delete_note or move_note of this server process. create_notes_batch counts as one create for each note, so undo reverts one of its notes at a time. Undo of update_note writes the old title and body over any later edit of them. undone is false, with a reason, when Notes cannot restore the old state.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])
@@ -350,7 +358,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "redo",
-                description: "Redo the most recently undone operation.",
+                description: "Redo the most recently undone operation. After an error, or a redo that is refused, there is nothing left to redo.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])
@@ -395,20 +403,31 @@ final class CheAppleNotesMCPServer {
     func executeToolCall(name: String, arguments: [String: Value]) async throws -> String {
         switch name {
         case "list_folders":       return try handleListFolders(arguments)
-        case "create_folder":      return try handleCreateFolder(arguments)
-        case "update_folder":      return try handleUpdateFolder(arguments)
-        case "delete_folder":      return try handleDeleteFolder(arguments)
         case "list_notes":         return try handleListNotes(arguments)
         case "list_notes_quick":   return try handleListNotesQuick(arguments)
         case "get_note":           return try handleGetNote(arguments)
-        case "create_note":        return try handleCreateNote(arguments)
-        case "update_note":        return try handleUpdateNote(arguments)
-        case "delete_note":        return try handleDeleteNote(arguments)
-        case "move_note":          return try handleMoveNote(arguments)
         case "search_notes":       return try handleSearchNotes(arguments)
         case "get_share_metadata": return try handleGetShareMetadata(arguments)
         case "prepare_share_note": return try handlePrepareShareNote(arguments)
         case "prepare_share_folder": return try handlePrepareShareFolder(arguments)
+        default:
+            // Calls can overlap: the SDK handles every request in a task of its
+            // own. The main thread takes one of these at a time, so that no other
+            // write or undo changes the undo history while one waits for Notes.
+            return try NotesController.onMainThread { try executeChange(name: name, arguments: arguments) }
+        }
+    }
+
+    /// The tools that change notes or folders, and those that use the undo history.
+    private func executeChange(name: String, arguments: [String: Value]) throws -> String {
+        switch name {
+        case "create_folder":      return try handleCreateFolder(arguments)
+        case "update_folder":      return try handleUpdateFolder(arguments)
+        case "delete_folder":      return try handleDeleteFolder(arguments)
+        case "create_note":        return try handleCreateNote(arguments)
+        case "update_note":        return try handleUpdateNote(arguments)
+        case "delete_note":        return try handleDeleteNote(arguments)
+        case "move_note":          return try handleMoveNote(arguments)
         case "create_notes_batch": return try handleCreateNotesBatch(arguments)
         case "move_notes_batch":   return try handleMoveNotesBatch(arguments)
         case "delete_notes_batch": return try handleDeleteNotesBatch(arguments)
@@ -558,7 +577,7 @@ final class CheAppleNotesMCPServer {
     }
 
     private func handleGetNote(_ args: [String: Value]) throws -> String {
-        let id = try requireString(args, "id")
+        let id = try requireNoteID(args)
         if let sqlite, let note = try sqlite.getNote(identifier: id) {
             var dict = noteToDict(note)
             // If body decode failed, fill via AppleScript
@@ -574,18 +593,22 @@ final class CheAppleNotesMCPServer {
         }
         // AppleScript fallback — fetch title + metadata + body in one roundtrip.
         let full = try applescript.getNoteFull(id: id)
-        return jsonify([
+        var result: [String: Any] = [
             "id": id,
             "title": full.title,
-            "body_html": full.bodyHTML,
-            "body_text": BodyHTMLRenderer.htmlToPlaintext(full.bodyHTML),
             "folder": full.folderName,
             "account": full.accountName,
             "created_at": full.creationDate,
             "modified_at": full.modificationDate,
             "shared": full.shared,
+            "locked": full.locked,
             "source": "applescript"
-        ] as [String: Any])
+        ]
+        if !full.locked {
+            result["body_html"] = full.bodyHTML
+            result["body_text"] = BodyHTMLRenderer.htmlToPlaintext(full.bodyHTML)
+        }
+        return jsonify(result)
     }
 
     private func handleCreateNote(_ args: [String: Value]) throws -> String {
@@ -606,73 +629,101 @@ final class CheAppleNotesMCPServer {
     }
 
     private func handleUpdateNote(_ args: [String: Value]) throws -> String {
-        let id = try requireString(args, "id")
+        let id = try requireNoteID(args)
         let newTitle = args["title"]?.stringValue
+        let bodyText = args["body_text"]?.stringValue
+        let bodyHTML = args["body_html"]?.stringValue
 
         var newBodyHTML: String? = nil
-        if args["body_text"] != nil || args["body_html"] != nil {
-            newBodyHTML = try BodyFormatter.resolve(
-                bodyText: args["body_text"]?.stringValue,
-                bodyHTML: args["body_html"]?.stringValue
+        if bodyText != nil || bodyHTML != nil {
+            newBodyHTML = try BodyFormatter.resolve(bodyText: bodyText, bodyHTML: bodyHTML)
+        }
+        guard newTitle != nil || newBodyHTML != nil else {
+            throw NotesServerError.invalidArgument("update_note needs a title, body_text or body_html")
+        }
+
+        let operation = undoable("updated note \(id)", id: id) { before in
+            if newBodyHTML != nil && before.bodyHTML == nil {
+                throw UndoUnavailable(reason: "the note is locked, so its content could not be read before the change")
+            }
+            return .update(
+                id: id, oldTitle: before.title, oldBodyHTML: before.bodyHTML,
+                newTitle: newTitle, newBodyHTML: newBodyHTML
             )
         }
-
-        // Capture old state for undo (best-effort — skip if SQLite unavailable)
-        var oldTitle: String? = nil
-        var oldBodyHTML: String? = nil
-        if let sqlite, let existing = try? sqlite.getNote(identifier: id) {
-            oldTitle = existing.title
-            oldBodyHTML = existing.bodyHTML
-        }
-
         _ = try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
-        undoStack.record(.update(
-            id: id,
-            oldTitle: oldTitle, oldBodyHTML: oldBodyHTML,
-            newTitle: newTitle, newBodyHTML: newBodyHTML
-        ))
-        sqlite?.checkpoint()
-        return jsonify(["id": id, "updated": true])
+
+        var result: [String: Any] = ["id": id, "updated": true]
+        if case .update(_, _, _, _, _?) = operation { result["undo_limit"] = UndoOutcome.attachmentLimit }
+        return finishWrite(operation, result: result)
     }
 
     private func handleDeleteNote(_ args: [String: Value]) throws -> String {
-        let id = try requireString(args, "id")
-
-        // Capture for undo
-        var capturedTitle = ""
-        var capturedBodyHTML = ""
-        var capturedFolder: String? = nil
-        var capturedAccount: String? = nil
-        if let sqlite, let existing = try? sqlite.getNote(identifier: id) {
-            capturedTitle = existing.title
-            capturedBodyHTML = existing.bodyHTML ?? ""
-            capturedFolder = existing.folderName
-            capturedAccount = existing.accountName
+        let id = try requireNoteID(args)
+        let operation = undoable("deleted note \(id)", id: id) { before in
+            guard let folderID = before.folderID, let isGone = before.isInRecentlyDeleted else { throw Self.folderUnknown }
+            if isGone {
+                throw UndoUnavailable(reason: "the note was already in Recently Deleted, so deleting it is permanent")
+            }
+            return .delete(
+                id: id, title: before.title, bodyHTML: before.bodyHTML, folderID: folderID
+            )
         }
-
         try applescript.deleteNote(id: id)
-        undoStack.record(.delete(
-            id: id, title: capturedTitle, bodyHTML: capturedBodyHTML,
-            folder: capturedFolder, account: capturedAccount
-        ))
-        sqlite?.checkpoint()
-        return jsonify(["id": id, "deleted": true])
+
+        var result: [String: Any] = ["id": id, "deleted": true]
+        if case .delete(_, _, nil, _) = operation {
+            result["undo_limit"] = "The note is locked, so its content could not be captured. undo works only while the note is in Recently Deleted."
+        }
+        return finishWrite(operation, result: result)
     }
 
     private func handleMoveNote(_ args: [String: Value]) throws -> String {
-        let id = try requireString(args, "id")
+        let id = try requireNoteID(args)
         let folder = try requireString(args, "folder")
         let account = args["account"]?.stringValue
 
-        var fromFolder = ""
-        if let sqlite, let existing = try? sqlite.getNote(identifier: id) {
-            fromFolder = existing.folderName ?? ""
+        let operation = undoable("moved note \(id) to \(folder)", id: id) { before in
+            guard let folderID = before.folderID else { throw Self.folderUnknown }
+            return .move(id: id, fromFolderID: folderID, toFolder: folder, toAccount: account)
         }
-
         _ = try applescript.moveNote(id: id, toFolderName: folder, account: account)
-        undoStack.record(.move(id: id, fromFolder: fromFolder, account: account, toFolder: folder))
+        return finishWrite(operation, result: ["id": id, "moved_to": folder])
+    }
+
+    private static let folderUnknown = UndoUnavailable(reason: "Notes did not say which folder the note is in")
+
+    /// Capture the note before a write and build the operation that undo needs.
+    /// A capture that fails does not stop the write: the operation then records
+    /// why undo is not available.
+    private func undoable(
+        _ description: String, id: String, _ make: (NoteSnapshot) throws -> UndoStack.Operation
+    ) -> UndoStack.Operation {
+        guard keepsUndoHistory else {
+            return .notCaptured(
+                description: description, reason: "each --cli call is a process of its own, and the undo history ends with it"
+            )
+        }
+        do {
+            return try make(applescript.snapshot(of: id))
+        } catch {
+            let reason = (error as? UndoUnavailable)?.reason ?? error.localizedDescription
+            return .notCaptured(description: description, reason: reason)
+        }
+    }
+
+    /// Record a write that worked, and tell the caller whether undo can revert it.
+    private func finishWrite(_ operation: UndoStack.Operation, result: [String: Any]) -> String {
+        undoStack.record(operation)
         sqlite?.checkpoint()
-        return jsonify(["id": id, "moved_to": folder])
+        var result = result
+        if case .notCaptured(_, let reason) = operation {
+            result["undo_available"] = false
+            result["undo_unavailable_reason"] = reason
+        } else {
+            result["undo_available"] = true
+        }
+        return jsonify(result)
     }
 
     // MARK: - Handlers: search
@@ -708,37 +759,22 @@ final class CheAppleNotesMCPServer {
 
     // MARK: - Handlers: share metadata
 
-    /// ## Error ordering rationale (#6 F8)
-    ///
-    /// When both conditions hold — caller passed `x-coredata://` URL AND
-    /// SQLite is unavailable — we throw `invalidArgument` (input validation),
-    /// not `featureRequiresSQLite` (FDA missing). A strict literal reading of
-    /// spec R4 ("Tool errors with clear message when SQLite unavailable")
-    /// would prefer the latter.
-    ///
-    /// We prefer `invalidArgument` because:
-    /// 1. The caller can act on "wrong identifier form" immediately; FDA is a
-    ///    one-time setup issue that's orthogonal to their current call.
-    /// 2. Surfacing the id-form error first is consistent with how most
-    ///    validation frameworks order checks (shape before permissions).
-    /// 3. Callers with correct FDA still hit the `invalidArgument` branch
-    ///    for x-coredata URLs, so the behavior is uniform.
-    ///
-    /// The spec's R4 scenario focuses on the simple case (raw UUID + no FDA),
-    /// which still fires `featureRequiresSQLite` correctly.
     private func handleGetShareMetadata(_ args: [String: Value]) throws -> String {
         let identifier = try requireString(args, "identifier")
-        // Reject the AppleScript URL form explicitly — ZICINVITATION.ZROOTOBJECT
-        // joins by ZIDENTIFIER (UUID), not the x-coredata://<store>/ICNote/p<PK>
-        // envelope used by write tools' `id` output. Silently returning
-        // {isShared:false} for a shared item would be a false negative; be loud.
-        if identifier.hasPrefix("x-coredata://") {
-            throw NotesServerError.invalidArgument(
-                "get_share_metadata requires the raw ZIDENTIFIER UUID (from the `uuid` field of list_notes/get_note output), not the AppleScript x-coredata:// URL"
-            )
-        }
         guard let sqlite else {
             throw NotesServerError.featureRequiresSQLite("get_share_metadata")
+        }
+        // ZICINVITATION.ZROOTOBJECT joins by ZIDENTIFIER (UUID). An x-coredata://
+        // URL is translated when it names a note in the store. Any other URL is
+        // refused: answering {isShared:false} for a shared item would be a false
+        // negative; be loud.
+        if identifier.lowercased().hasPrefix("x-coredata://") {
+            if let note = try sqlite.getNote(identifier: identifier, includeBody: false) {
+                return jsonify(try sqlite.getShareMetadata(identifier: note.identifier).asDictionary())
+            }
+            throw NotesServerError.invalidArgument(
+                "get_share_metadata requires the id or uuid of a note as list_notes/get_note return them, or the raw ZIDENTIFIER UUID of a folder; no note in the store has the x-coredata:// URL \(identifier)"
+            )
         }
         let metadata = try sqlite.getShareMetadata(identifier: identifier)
         return jsonify(metadata.asDictionary())
@@ -748,7 +784,7 @@ final class CheAppleNotesMCPServer {
 
     private func handlePrepareShareNote(_ args: [String: Value]) throws -> String {
         let id = try requireString(args, "id")
-        try applescript.prepareShareNote(id: id)
+        try applescript.prepareShareNote(id: requireNoteID(args))
         return jsonify(["prepared": true, "id": id] as [String: Any])
     }
 
@@ -790,7 +826,7 @@ final class CheAppleNotesMCPServer {
         guard case .array(let idsArr)? = args["ids"] else {
             throw NotesServerError.invalidArgument("ids must be an array")
         }
-        let ids = idsArr.compactMap { $0.stringValue }
+        let ids = try resolveNoteIDs(idsArr)
         let folder = try requireString(args, "folder")
         let account = args["account"]?.stringValue
 
@@ -803,7 +839,7 @@ final class CheAppleNotesMCPServer {
         guard case .array(let idsArr)? = args["ids"] else {
             throw NotesServerError.invalidArgument("ids must be an array")
         }
-        let ids = idsArr.compactMap { $0.stringValue }
+        let ids = try resolveNoteIDs(idsArr)
         try applescript.deleteNotesBatch(ids)
         sqlite?.checkpoint()
         return jsonify(["deleted_count": ids.count] as [String: Any])
@@ -812,40 +848,57 @@ final class CheAppleNotesMCPServer {
     // MARK: - Handlers: undo/redo
 
     private func handleUndo() throws -> String {
-        guard let op = undoStack.popForUndo() else {
+        guard let op = undoStack.nextUndo() else {
             return jsonify(["undone": false, "reason": "stack empty"] as [String: Any])
         }
-        switch op {
-        case .create(let id):
-            try applescript.deleteNote(id: id)
-        case .update(let id, let oldTitle, let oldBodyHTML, _, _):
-            _ = try applescript.updateNote(id: id, newTitle: oldTitle, newBodyHTML: oldBodyHTML)
-        case .delete(_, let title, let bodyHTML, let folder, let account):
-            _ = try applescript.createNote(title: title, bodyHTML: bodyHTML, folder: folder, account: account)
-        case .move(let id, let fromFolder, let account, _):
-            _ = try applescript.moveNote(id: id, toFolderName: fromFolder, account: account)
+        do {
+            let outcome = try applescript.revert(op)
+            undoStack.completeUndo()
+            sqlite?.checkpoint()
+            var result: [String: Any] = ["undone": true, "operation": op.humanDescription]
+            if let newID = outcome.newID { result["restored_as"] = newID }
+            if let limit = outcome.limit { result["undo_limit"] = limit }
+            return jsonify(result)
+        } catch let error as UndoUnavailable {
+            undoStack.discardUndo()
+            var result: [String: Any] = ["undone": false, "operation": op.humanDescription, "reason": error.reason]
+            if let content = error.content {
+                result["captured_title"] = content.title
+                result["captured_body_html"] = content.bodyHTML
+            }
+            return jsonify(result)
         }
-        sqlite?.checkpoint()
-        return jsonify(["undone": true, "operation": op.humanDescription] as [String: Any])
     }
 
     private func handleRedo() throws -> String {
         guard let op = undoStack.popForRedo() else {
             return jsonify(["redone": false, "reason": "stack empty"] as [String: Any])
         }
-        switch op {
-        case .create(let id):
-            // Can't recreate a deleted id — report failure
-            return jsonify(["redone": false, "reason": "create redo requires new create call", "id": id] as [String: Any])
-        case .update(let id, _, _, let newTitle, let newBodyHTML):
-            _ = try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
-        case .delete(let id, _, _, _, _):
-            try applescript.deleteNote(id: id)
-        case .move(let id, _, let account, let toFolder):
-            _ = try applescript.moveNote(id: id, toFolderName: toFolder, account: account)
+        var result: [String: Any] = ["redone": true, "operation": op.humanDescription]
+        do {
+            switch op {
+            case .create(let id):
+                // Can't recreate a deleted id — report failure
+                undoStack.abandonRedo()
+                return jsonify(["redone": false, "reason": "create redo requires new create call", "id": id] as [String: Any])
+            case .update(let id, _, _, let newTitle, let newBodyHTML):
+                _ = try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
+                if newBodyHTML != nil { result["undo_limit"] = UndoOutcome.attachmentLimit }
+            case .delete(let id, _, _, _):
+                try applescript.deleteNote(id: id)
+            case .move(let id, _, let toFolder, let account):
+                _ = try applescript.moveNote(id: id, toFolderName: toFolder, account: account)
+            case .notCaptured(_, let reason):
+                // Never undone, so it never reaches the redo stack.
+                return jsonify(["redone": false, "reason": reason] as [String: Any])
+            }
+        } catch {
+            undoStack.abandonRedo()
+            throw error
         }
+        undoStack.completeRedo(op)
         sqlite?.checkpoint()
-        return jsonify(["redone": true, "operation": op.humanDescription] as [String: Any])
+        return jsonify(result)
     }
 
     private func handleUndoHistory() -> String {
@@ -912,6 +965,18 @@ final class CheAppleNotesMCPServer {
             throw NotesServerError.invalidArgument("missing required argument: \(key)")
         }
         return s
+    }
+
+    private func requireNoteID(_ args: [String: Value]) throws -> String {
+        try NoteIDResolver(store: sqlite).resolve(requireString(args, "id"))
+    }
+
+    /// Each note once, in the order given. Two forms of one id are one note, and
+    /// deleting a note twice removes it for good. Notes ignores letter case.
+    private func resolveNoteIDs(_ values: [Value]) throws -> [String] {
+        let resolver = NoteIDResolver(store: sqlite)
+        var seen: Set<String> = []
+        return try values.compactMap { $0.stringValue }.map(resolver.resolve).filter { seen.insert($0.lowercased()).inserted }
     }
 
     private func jsonify(_ obj: Any) -> String {

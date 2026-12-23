@@ -10,32 +10,59 @@ import Testing
         #expect(stack.redoDepth() == 0)
     }
 
-    @Test func popForUndoMovesEntryToRedoStack() {
+    @Test func nextUndoLeavesTheStacksAlone() {
         let stack = UndoStack()
         stack.record(.create(id: "abc"))
 
-        let op = stack.popForUndo()
-
-        #expect(op != nil)
-        #expect(stack.undoDepth() == 0)
-        #expect(stack.redoDepth() == 1)
-    }
-
-    @Test func popForRedoMovesEntryBack() {
-        let stack = UndoStack()
-        stack.record(.create(id: "abc"))
-        _ = stack.popForUndo()
-
-        let op = stack.popForRedo()
-
-        #expect(op != nil)
+        #expect(stack.nextUndo() != nil)
         #expect(stack.undoDepth() == 1)
         #expect(stack.redoDepth() == 0)
     }
 
-    @Test func popForUndoOnEmptyReturnsNil() {
+    @Test func discardUndoDoesNotOfferRedo() {
         let stack = UndoStack()
-        #expect(stack.popForUndo() == nil)
+        stack.record(.create(id: "abc"))
+
+        stack.discardUndo()
+
+        #expect(stack.undoDepth() == 0)
+        #expect(stack.redoDepth() == 0)
+    }
+
+    @Test func completeUndoMovesEntryToRedoStack() {
+        let stack = UndoStack()
+        stack.record(.create(id: "abc"))
+
+        stack.completeUndo()
+
+        #expect(stack.undoDepth() == 0)
+        #expect(stack.redoDepth() == 1)
+    }
+
+    @Test func popForRedoDoesNotOfferUndoYet() {
+        let stack = UndoStack()
+        stack.record(.create(id: "abc"))
+        stack.completeUndo()
+
+        #expect(stack.popForRedo() != nil)
+        #expect(stack.undoDepth() == 0)
+        #expect(stack.redoDepth() == 0)
+    }
+
+    @Test func completeRedoOffersUndo() {
+        let stack = UndoStack()
+        stack.record(.move(id: "abc", fromFolderID: "f", toFolder: "to", toAccount: nil))
+        stack.completeUndo()
+
+        if let op = stack.popForRedo() { stack.completeRedo(op) }
+
+        #expect(stack.undoDepth() == 1)
+        #expect(stack.redoDepth() == 0)
+    }
+
+    @Test func nextUndoOnEmptyReturnsNil() {
+        let stack = UndoStack()
+        #expect(stack.nextUndo() == nil)
     }
 
     @Test func popForRedoOnEmptyReturnsNil() {
@@ -46,7 +73,7 @@ import Testing
     @Test func newRecordClearsRedoStack() {
         let stack = UndoStack()
         stack.record(.create(id: "a"))
-        _ = stack.popForUndo()
+        stack.completeUndo()
         #expect(stack.redoDepth() == 1)
 
         stack.record(.create(id: "b"))
@@ -73,8 +100,8 @@ import Testing
     @Test func historyRendersEachOperationOnce() {
         let stack = UndoStack()
         stack.record(.create(id: "x"))
-        stack.record(.delete(id: "y", title: "t", bodyHTML: "b", folder: "f", account: "a"))
-        stack.record(.move(id: "z", fromFolder: "src", account: nil, toFolder: "dst"))
+        stack.record(.delete(id: "y", title: "t", bodyHTML: "b", folderID: "f"))
+        stack.record(.move(id: "z", fromFolderID: "src", toFolder: "dst", toAccount: nil))
 
         let history = stack.history()
 

@@ -6,6 +6,9 @@ import Foundation
 enum SQLQueries {
     static let entityIDsQuery = "SELECT Z_ENT, Z_NAME FROM Z_PRIMARYKEY"
 
+    /// UUID of the Core Data store, the host of the ids that Notes uses.
+    static let storeUUID = "SELECT Z_UUID FROM Z_METADATA LIMIT 1"
+
     /// Accounts: name + identifier
     static let listAccounts = """
         SELECT Z_PK, ZNAME, ZIDENTIFIER

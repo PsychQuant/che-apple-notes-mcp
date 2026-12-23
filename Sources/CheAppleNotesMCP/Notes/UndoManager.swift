@@ -4,9 +4,12 @@ import Foundation
 ///
 /// Each `Operation` stores enough info to invert itself:
 /// - `create` → invert = delete by id
-/// - `update` → invert = update back to old title/body
-/// - `delete` → invert = create with captured title/body/folder
-/// - `move`   → invert = move back to source folder
+/// - `update` → invert = write back the old title, and the old body if it changed
+/// - `delete` → invert = move back out of Recently Deleted, or make a note from
+///   the captured body when the note is gone
+/// - `move`   → invert = move back to the source folder, by folder id
+/// - `notCaptured` → cannot be inverted; it keeps its place in the history so
+///   that undo says so instead of reverting an older operation
 ///
 /// The stack is process-local (no persistence). Restarting the server resets
 /// undo history.
@@ -14,16 +17,19 @@ final class UndoStack {
 
     enum Operation {
         case create(id: String)
-        case update(id: String, oldTitle: String?, oldBodyHTML: String?, newTitle: String?, newBodyHTML: String?)
-        case delete(id: String, title: String, bodyHTML: String, folder: String?, account: String?)
-        case move(id: String, fromFolder: String, account: String?, toFolder: String)
+        case update(id: String, oldTitle: String, oldBodyHTML: String?, newTitle: String?, newBodyHTML: String?)
+        /// `bodyHTML` is nil when Notes does not give it, as for a locked note.
+        case delete(id: String, title: String, bodyHTML: String?, folderID: String)
+        case move(id: String, fromFolderID: String, toFolder: String, toAccount: String?)
+        case notCaptured(description: String, reason: String)
 
         var humanDescription: String {
             switch self {
             case .create(let id): return "created note \(id)"
             case .update(let id, _, _, _, _): return "updated note \(id)"
-            case .delete(let id, _, _, _, _): return "deleted note \(id)"
-            case .move(let id, _, _, let to): return "moved note \(id) to \(to)"
+            case .delete(let id, _, _, _): return "deleted note \(id)"
+            case .move(let id, _, let to, _): return "moved note \(id) to \(to)"
+            case .notCaptured(let description, let reason): return "\(description) (undo not available: \(reason))"
             }
         }
     }
@@ -44,17 +50,30 @@ final class UndoStack {
         redoStack.removeAll()
     }
 
-    func popForUndo() -> Operation? {
-        guard let op = undoStack.popLast() else { return nil }
+    /// The operation that the next undo reverts. It stays on the stack until
+    /// `completeUndo()` or `discardUndo()`, so an undo that fails is not lost.
+    func nextUndo() -> Operation? { undoStack.last }
+
+    /// The undo worked: offer the operation to redo.
+    func completeUndo() {
+        guard let op = undoStack.popLast() else { return }
         redoStack.append(op)
-        return op
     }
 
-    func popForRedo() -> Operation? {
-        guard let op = redoStack.popLast() else { return nil }
-        undoStack.append(op)
-        return op
+    /// The undo can never work: drop the operation, so that older ones can be
+    /// reached.
+    func discardUndo() {
+        _ = undoStack.popLast()
     }
+
+    /// The operation to do again. Undo gets it with `completeRedo(_:)`.
+    func popForRedo() -> Operation? { redoStack.popLast() }
+
+    /// The redo worked: offer the operation to undo.
+    func completeRedo(_ op: Operation) { undoStack.append(op) }
+
+    /// The redo did not happen: the later steps build on it.
+    func abandonRedo() { redoStack.removeAll() }
 
     func history() -> [String] {
         undoStack.enumerated().map { "\($0): \($1.humanDescription)" }
