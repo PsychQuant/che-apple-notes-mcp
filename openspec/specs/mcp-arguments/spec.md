@@ -58,7 +58,7 @@ The MCP library decodes a text that it takes for a data URL as data, before the 
 ---
 ### Requirement: A list or an object where text belongs SHALL be refused
 
-The schema of a tool tells which arguments are text. When such an argument arrives as a list or an object, the call SHALL be answered with an error that names the argument and says that it is not text, and the tool SHALL NOT run, so nothing is written and nothing is read. The same holds for `title`, `body_text`, `body_html`, `folder` and `account` in an entry of `notes` of `create_notes_batch`; the error SHALL name the entry too, for example `notes[1].body_html`, and none of the notes is made. It holds for an MCP call and for JSON on the standard input of `--cli`. A number, `true` or `false` still counts as its text, and null still counts as not given.
+The schema of a tool tells which arguments are text. When such an argument arrives as a list or an object, the call SHALL be answered with an error that names the argument and says that it is not text, and the tool SHALL NOT run, so nothing is written and nothing is read. The same holds for `title`, `body_text`, `body_html`, `folder` and `account` in an entry of `notes` of `create_notes_batch`; the error SHALL name the entry too, for example `notes[1].body_html`, and none of the notes is made. It holds for an MCP call and for the JSON that `--cli` takes, on the standard input or as the value of an option such as `--notes`. A number, `true` or `false` still counts as its text, and null still counts as not given.
 
 #### Scenario: Text argument is a list or an object
 
@@ -93,6 +93,12 @@ The schema of a tool tells which arguments are text. When such an argument arriv
 - **GIVEN** the test store
 - **WHEN** `create_notes_batch` is called with a first entry that is right, and a second one in which `title`, `body_text`, `body_html`, `folder` or `account` is `["a"]` or `{"text": "a"}`
 - **THEN** each call is an error that begins with `notes[1].` and the name of the field, and no note is made
+
+##### Example: entry in the JSON of an option
+
+- **GIVEN** a server
+- **WHEN** `--cli create_notes_batch` gets `--notes` with the value `[{"title": "A"}, {"title": "B", "body_text": ["a", "b"]}]`
+- **THEN** the call is an error that names `notes[1].body_text`, and no note is made
 
 #### Scenario: Text argument is something else
 
