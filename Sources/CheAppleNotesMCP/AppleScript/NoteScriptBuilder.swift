@@ -147,6 +147,7 @@ enum NoteScriptBuilder {
                         set hasName to id of folderName is id of "Recently Deleted"
                         if hasName then
                             set a to container of f
+                            if a is missing value then error "Notes did not say what the folder is in."
                             set hasName to class of a is not folder
                         end if
                         set isGone to hasName

@@ -57,6 +57,63 @@ import Testing
         #expect(notes.notes[TestStore.noteID]?.folderID == FakeNotes.trashID)
     }
 
+    // spectra-scenario: note-undo / Look does not allow the delete / failed look before the delete of undo and redo
+    @Test(arguments: [
+        ("undo", FakeNotes.timedOut, "-1712", 1),
+        ("undo", FakeNotes.noSuchObject, "undone: false", 0),
+        ("redo", nil, "redone: false", 0),
+        ("redo", FakeNotes.timedOut, "-1712", 0),
+        ("redo", FakeNotes.noSuchObject, "-1728", 0),
+    ] as [(String, NotesController.ControllerError?, String, Int)])
+    func `A failed look is not reported as a delete`(
+        tool: String, error: NotesController.ControllerError?, answer: String, depth: Int
+    ) async throws {
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        // `undo` reads nothing before its script; `redo` reads the note first, and that read is answered.
+        let fail = { [notes] in
+            notes.readError = error
+            notes.hidesFolder = error == nil
+        }
+        if tool == "undo" {
+            _ = try await call(server, "create_note", ["title": "New"])
+            fail()
+        } else {
+            _ = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])
+            _ = try await call(server, "undo")
+            notes.afterRead = fail
+        }
+        let (stored, writes) = (notes.notes, notes.writes)
+
+        do {
+            let result = try await call(server, tool)
+            #expect(answer == (tool == "undo" ? "undone: false" : "redone: false"))
+            #expect(result[tool == "undo" ? "undone" : "redone"] as? Bool == false)
+            #expect((result["reason"] as? String)?.isEmpty == false)
+        } catch {
+            #expect(error.localizedDescription.contains(answer))
+            #expect(!error.localizedDescription.contains("all the same"))
+        }
+        #expect(notes.notes == stored)
+        #expect(notes.writes == writes)
+        let history = try await call(server, "undo_history")
+        #expect(history["undo_depth"] as? Int == depth)
+        #expect(history["redo_depth"] as? Int == 0)
+    }
+
+    // spectra-scenario: note-undo / Look does not allow the delete / folder that is not told to a batch
+    @Test func `A batch does not say that a note may be deleted when its folder is not told`() async throws {
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        notes.hidesFolder = true
+
+        let error = await #expect(throws: (any Error).self) {
+            _ = try await call(server, "delete_notes_batch", ["ids": [.string(TestStore.noteID)]])
+        }
+        let text = try #require(error).localizedDescription
+        #expect(text.contains("did not say which folder"))
+        #expect(!text.contains("all the same"))
+        #expect(notes.writes.isEmpty)
+    }
+
     /// What Notes tells the script about the note, and what the script then does.
     struct Look: CustomTestStringConvertible {
         var folder = "{name:\"Inbox\", container:\"an account\"}"
@@ -77,6 +134,7 @@ import Testing
         Look(folder: "{name:\"recently deleted\", container:\"an account\"}", outcome: "deleted", asksToDelete: true),
         Look(folder: "{name:\"\", container:\"an account\"}", outcome: "folderNotTold"),
         Look(folder: "{name:\"Recently Deleted\"}", outcome: "folderNotTold"),
+        Look(folder: "{name:\"Recently Deleted\", container:missing value}", outcome: "folderNotTold"),
         Look(askFolder: "error \"no folder\" number -1728", outcome: "folderNotTold"),
         Look(askFolder: "error \"too late\" number -1712", outcome: "folderNotTold"),
         Look(exists: "return false", outcome: "not asked -1728"),
