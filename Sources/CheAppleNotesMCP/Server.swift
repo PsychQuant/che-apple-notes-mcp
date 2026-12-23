@@ -109,7 +109,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "delete_folder",
-                description: "Delete an empty folder. Errors if the folder contains notes.",
+                description: "Delete an empty folder. A folder that has notes or another folder in it is an error, and nothing is deleted.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -137,7 +137,7 @@ final class CheAppleNotesMCPServer {
                         "modified_after": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (modified on or after)")]),
                         "modified_before": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (modified on or before, to the end of that second)")]),
                         "include_body": .object(["type": .string("boolean"), "description": .string("Include body_text + body_html. Default false (metadata only).")]),
-                        "limit": .object(["type": .string("integer"), "description": .string("Max rows to return")]),
+                        "limit": .object(["type": .string("integer"), "minimum": .int(0), "description": .string("Max rows to return, 0 or more")]),
                         "sort": .object(["type": .string("string"), "enum": .array([.string("asc"), .string("desc")]), "description": .string("Sort by modification date (default desc)")]),
                         "shared": .object(["type": .string("boolean"), "description": .string("Filter by shared status. true: only shared notes. false: only unshared. Omit for no filter.")])
                     ])
@@ -155,7 +155,7 @@ final class CheAppleNotesMCPServer {
                             "enum": .array([.string("recent"), .string("today"), .string("this_week"), .string("pinned")]),
                             "description": .string("Preset range")
                         ]),
-                        "limit": .object(["type": .string("integer"), "description": .string("Max rows")]),
+                        "limit": .object(["type": .string("integer"), "minimum": .int(0), "description": .string("Max rows, 0 or more")]),
                         "include_body": .object(["type": .string("boolean"), "description": .string("Include body")])
                     ]),
                     "required": .array([.string("range")])
@@ -242,7 +242,7 @@ final class CheAppleNotesMCPServer {
                         "keyword": .object(["type": .string("string"), "description": .string("Single keyword")]),
                         "keywords": .object(["type": .string("array"), "description": .string("Multiple keywords")]),
                         "match_mode": .object(["type": .string("string"), "enum": .array([.string("any"), .string("all")]), "description": .string("any (OR) or all (AND). Default any.")]),
-                        "limit": .object(["type": .string("integer"), "description": .string("Max rows")]),
+                        "limit": .object(["type": .string("integer"), "minimum": .int(0), "description": .string("Max rows, 0 or more")]),
                         "shared": .object(["type": .string("boolean"), "description": .string("Filter by shared status. true: only shared notes. false: only unshared. Omit for no filter.")])
                     ])
                 ]),
@@ -423,6 +423,7 @@ final class CheAppleNotesMCPServer {
         }
         try Self.refuseNotText(textArguments(of: name), in: arguments)
         try Self.refuseWrongType(argumentTypes(of: name), in: arguments)
+        try refuseTooSmall(of: name, in: arguments)
         try refuseOtherChoices(of: name, in: arguments)
         switch name {
         case "list_folders":       return try handleListFolders(arguments)
@@ -1205,6 +1206,16 @@ final class CheAppleNotesMCPServer {
             default: continue
             }
             throw NotesServerError.invalidArgument("\(name) is not \(expected). Nothing was done.")
+        }
+    }
+
+    /// SQLite takes a limit below 0 for no limit, and the script that lists the notes of a folder takes it for 0.
+    private func refuseTooSmall(of tool: String, in arguments: [String: Value]) throws {
+        for (name, property) in (declaredArguments(of: tool) ?? [:]).sorted(by: { $0.key < $1.key }) {
+            guard case .object(let fields) = property, case .int(let least)? = fields["minimum"],
+                  case .int(let number)? = arguments[name], number < least
+            else { continue }
+            throw NotesServerError.invalidArgument("\(name) is below \(least). Nothing was done.")
         }
     }
 

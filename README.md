@@ -107,7 +107,7 @@ echo '{"tool":"search_notes","arguments":{"keyword":"meeting"}}' | CheAppleNotes
 claude -p "Run: ~/bin/CheAppleNotesMCP --cli list_notes_quick --range today"
 ```
 
-Every value comes after an option with the name of an argument of the tool. Input that the tool cannot use is an error, and nothing is done: a name that the tool does not have, a value of the wrong type such as `--limit abc`, a value that is not one of the choices such as `--match_mode ALL`, a word without an option such as `--title My note` without quotation marks, an option that is given twice, a word in front of `--cli`, or JSON whose `arguments` is not an object.
+Every value comes after an option with the name of an argument of the tool. Input that the tool cannot use is an error, and nothing is done: a name that the tool does not have, a value of the wrong type such as `--limit abc`, a `limit` below 0, a value that is not one of the choices such as `--match_mode ALL`, a word without an option such as `--title My note` without quotation marks, an option that is given twice, a word in front of `--cli`, or JSON whose `arguments` is not an object.
 
 Useful for launchd jobs, shell scripts, CI pipelines, and agents that prefer subprocess over MCP protocol. Automation permission still required — run `CheAppleNotesMCP --setup` first if needed.
 
@@ -123,7 +123,7 @@ Useful for launchd jobs, shell scripts, CI pipelines, and agents that prefer sub
 | `list_folders` | List all folders across all accounts (iCloud / On My Mac). Supports `shared: bool?` filter (v0.2.0). |
 | `create_folder` | Create a new folder in an account |
 | `update_folder` | Rename a folder |
-| `delete_folder` | Delete an empty folder |
+| `delete_folder` | Delete an empty folder. A folder with notes or with another folder in it is refused |
 </details>
 
 <details>

@@ -82,6 +82,30 @@ import Testing
         }
     }
 
+    /// The tools that have a `limit`, with arguments that let the rest of the call pass.
+    private static let withLimit: [String: [String: String]] = [
+        "list_notes": ["folder": "Inbox"], "list_notes_quick": ["range": "recent"], "search_notes": ["keyword": "Groceries"],
+    ]
+
+    // spectra-scenario: mcp-arguments / Limit is below 0 / every limit, with and without the store
+    @Test func `A limit below 0 is an error in every tool that has one`() async throws {
+        #expect(Set(Self.withLimit.keys) == Set(Self.expected.filter { $0.value["limit"] != nil }.keys))
+        for server in [try await makeServer(), await CheAppleNotesMCPServer(sqlite: nil, notes: notes)] {
+            for (tool, texts) in Self.withLimit {
+                let line = ["notes", "--cli", tool, "--limit", "-1"] + texts.flatMap { ["--\($0)", $1] }
+                let arguments = texts.mapValues { Value.string($0) }
+                let typed = try CLIRunner.parseOptions(line, for: server).1
+                for call in [arguments.merging(["limit": -1]) { $1 }, arguments.merging(["limit": -100]) { $1 }, typed] {
+                    let error = await #expect(throws: NotesServerError.self, "\(tool) \(call)") {
+                        _ = try await server.executeToolCall(name: tool, arguments: call)
+                    }
+                    #expect(error?.errorDescription == "limit is below 0. Nothing was done.", "\(tool) \(call)")
+                }
+            }
+        }
+        #expect(notes.listingScripts.isEmpty)
+    }
+
     // spectra-scenario: mcp-arguments / Argument has its type or is null / right values and null
     @Test func `Right values work, and null counts as not given`() async throws {
         let server = try await makeServer()

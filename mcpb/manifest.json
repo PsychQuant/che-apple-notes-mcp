@@ -31,7 +31,7 @@
     { "name": "list_folders", "description": "List all note folders across all accounts (iCloud / On My Mac)" },
     { "name": "create_folder", "description": "Create a new folder in a specific account" },
     { "name": "update_folder", "description": "Rename a folder" },
-    { "name": "delete_folder", "description": "Delete an empty folder" },
+    { "name": "delete_folder", "description": "Delete an empty folder. A folder with notes or with another folder in it is refused" },
     { "name": "list_notes", "description": "List notes with filters (folder, account, pinned, locked, date range) and optional body inclusion" },
     { "name": "list_notes_quick", "description": "Preset ranges: recent, today, this_week, pinned" },
     { "name": "get_note", "description": "Fetch a single note with full body (text + HTML) and metadata" },
