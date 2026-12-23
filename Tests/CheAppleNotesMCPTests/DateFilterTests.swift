@@ -50,7 +50,7 @@ import Testing
     }
 
     // spectra-scenario: notes-store-reading / Date is a time that the tools gave / note at the end and at the start of the range
-    @Test(arguments: [0, 0.001, 0.5, 0.999])
+    @Test(arguments: [0, 0.001, 0.5, 0.999, 0.9996, 0.999999])
     func `A note is in the range that ends or starts at its own time`(fraction: Double) async throws {
         let server = try await makeServer(plus: fraction)
         let answer = try await server.executeToolCall(name: "list_notes", arguments: [:])
@@ -63,7 +63,7 @@ import Testing
     }
 
     // spectra-scenario: notes-store-reading / Date is a time that the tools gave / the next second
-    @Test(arguments: [0, 0.5])
+    @Test(arguments: [0, 0.5, 0.9996])
     func `A note of another second is not in the range`(fraction: Double) async throws {
         let server = try await makeServer(plus: fraction)
         for name in Self.names {

@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `list_notes` with a `created_before` or `modified_before` that is the time that the tools give for a note has this note. It was left out when its time in the store is a part of a second later. The range has the whole last second now. (#78)
+- `list_notes` with a `created_before` or `modified_before` that is the time that the tools give for a note has this note. It was left out when its time in the store is a part of a second later. The range has the whole last second now. A note of the last half thousandth of a second got the next second as its time, so `created_after` and `modified_after` could leave it out; the fraction is left out now and not rounded. (#78)
 - With `--cli <tool>`, the value of an option reaches the tool also when it is `-v`, `--version`, `-h`, `--help` or `--setup`. `create_note --title -v` printed the version and made no note. In any other place the program still takes these five for itself. (#50)
 - When Notes answers too late (`-1712`), or fails in another way, while `delete_note` looks where the note is, the error now says that nothing was deleted and that another `delete_note` could delete the note permanently. It had only the number. (#80)
 - When `undo` does not make a note again because of a later delete of it, the `reason` now says that the note may be in the folder from which the later delete took it. It said "its folder", which was the wrong one when the note was moved between the two deletes. (#82)

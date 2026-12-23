@@ -147,9 +147,9 @@ final class CheAppleNotesMCPServer {
                         "pinned": .object(["type": .string("boolean"), "description": .string("Only pinned (true) or only unpinned (false)")]),
                         "locked": .object(["type": .string("boolean"), "description": .string("Only locked / only unlocked")]),
                         "created_after": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (created on or after)")]),
-                        "created_before": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (created on or before)")]),
+                        "created_before": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (created on or before, to the end of that second)")]),
                         "modified_after": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (modified on or after)")]),
-                        "modified_before": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (modified on or before)")]),
+                        "modified_before": .object(["type": .string("string"), "description": .string("ISO 8601 date with a time and a time zone, for example 2030-01-01T00:00:00Z (modified on or before, to the end of that second)")]),
                         "include_body": .object(["type": .string("boolean"), "description": .string("Include body_text + body_html. Default false (metadata only).")]),
                         "limit": .object(["type": .string("integer"), "description": .string("Max rows to return")]),
                         "sort": .object(["type": .string("string"), "enum": .array([.string("asc"), .string("desc")]), "description": .string("Sort by modification date (default desc)")]),
@@ -1155,10 +1155,10 @@ final class CheAppleNotesMCPServer {
             "shared": n.shared,
         ]
         if let d = n.creationDate {
-            dict["created_at"] = iso8601.string(from: d)
+            dict["created_at"] = time(d)
         }
         if let d = n.modificationDate {
-            dict["modified_at"] = iso8601.string(from: d)
+            dict["modified_at"] = time(d)
         }
         if let bt = n.bodyText {
             dict["body_text"] = bt
@@ -1170,6 +1170,12 @@ final class CheAppleNotesMCPServer {
             dict["body_decode_error"] = true
         }
         return dict
+    }
+
+    /// The formatter rounds to a thousandth of a second before it leaves out the
+    /// fraction, so the end of a second would become the next one.
+    private func time(_ date: Date) -> String {
+        iso8601.string(from: Date(timeIntervalSinceReferenceDate: date.timeIntervalSinceReferenceDate.rounded(.down)))
     }
 
     /// A date that cannot be read is an error: without the filter, the answer
