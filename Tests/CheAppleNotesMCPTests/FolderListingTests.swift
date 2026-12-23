@@ -145,7 +145,24 @@ import Testing
         let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
         _ = try await server.executeToolCall(name: "list_notes", arguments: [:])
         _ = try await server.executeToolCall(name: "list_notes", arguments: ["folder": "Inbox"])
-        #expect(notes.listedFolders == ["Notes", "Inbox"])
+        #expect(notes.listingScripts == ["Notes", "Inbox"].map {
+            NoteScriptBuilder.listNotesInFolder(folderName: $0, account: nil, limit: nil)
+        })
+    }
+
+    // The text of the script is compared in NoteScriptBuilderTests.
+    // spectra-scenario: notes-store-reading / Several folders have the name / script without the store
+    @Test func listNotesWithoutTheStoreHandsAccountAndLimitToTheScript() async throws {
+        let notes = FakeNotes()
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await server.executeToolCall(name: "list_notes", arguments: ["folder": "Inbox"])
+        _ = try await server.executeToolCall(name: "list_notes", arguments: ["folder": "Inbox", "account": "Home"])
+        _ = try await server.executeToolCall(name: "list_notes", arguments: ["folder": "Inbox", "limit": 2])
+        #expect(notes.listingScripts == [
+            NoteScriptBuilder.listNotesInFolder(folderName: "Inbox", account: nil, limit: nil),
+            NoteScriptBuilder.listNotesInFolder(folderName: "Inbox", account: "Home", limit: nil),
+            NoteScriptBuilder.listNotesInFolder(folderName: "Inbox", account: nil, limit: 2)
+        ])
     }
 
     // spectra-scenario: notes-store-reading / Several folders have the name / answer tells the account

@@ -108,7 +108,8 @@ class FakeNotes: NotesScripting {
 
     /// Every id handed over by a write tool or by undo, in order.
     private(set) var writes: [String] = []
-    private(set) var listedFolders: [String] = []
+    /// Every script that `list_notes` would have sent, in order.
+    private(set) var listingScripts: [String] = []
     private(set) var bodyWrites = 0
     private(set) var reads = 0
     var readError: NotesController.ControllerError?
@@ -262,7 +263,7 @@ class FakeNotes: NotesScripting {
         return id
     }
     func listNotesInFolder(_ folderName: String, account: String?, limit: Int?) throws -> [NotesController.ASNoteRow] {
-        listedFolders.append(folderName)
+        listingScripts.append(NoteScriptBuilder.listNotesInFolder(folderName: folderName, account: account, limit: limit))
         return []
     }
 }
