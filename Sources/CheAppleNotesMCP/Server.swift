@@ -382,12 +382,20 @@ final class CheAppleNotesMCPServer {
         Set(argumentTypes(of: tool).filter { $0.value == "string" }.keys)
     }
 
+    /// The names of the arguments that the tool has, or nil when there is no such tool.
+    func argumentNames(of tool: String) -> Set<String>? {
+        declaredArguments(of: tool).map { Set($0.keys) }
+    }
+
+    private func declaredArguments(of tool: String) -> [String: Value]? {
+        guard let tool = tools.first(where: { $0.name == tool }) else { return nil }
+        guard case .object(let schema) = tool.inputSchema, case .object(let properties)? = schema["properties"] else { return [:] }
+        return properties
+    }
+
     /// The types that the schema of the tool declares for its arguments.
     private func argumentTypes(of tool: String) -> [String: String] {
-        guard case .object(let schema)? = tools.first(where: { $0.name == tool })?.inputSchema,
-              case .object(let properties)? = schema["properties"]
-        else { return [:] }
-        return properties.compactMapValues { property in
+        (declaredArguments(of: tool) ?? [:]).compactMapValues { property in
             guard case .object(let fields) = property, case .string(let type)? = fields["type"] else { return nil }
             return type
         }
@@ -834,7 +842,13 @@ final class CheAppleNotesMCPServer {
             keywords.append(single)
         }
         if case .array(let arr)? = args["keywords"] {
-            keywords.append(contentsOf: arr.compactMap { $0.stringValue })
+            for (index, entry) in arr.enumerated() where entry != .null {
+                // Without this keyword the search would be another one.
+                guard let text = entry.stringValue else {
+                    throw NotesServerError.invalidArgument("keywords[\(index)] is not text. Nothing was done.")
+                }
+                keywords.append(text)
+            }
         }
         guard !keywords.isEmpty else {
             throw NotesServerError.invalidArgument("provide 'keyword' or 'keywords'")
