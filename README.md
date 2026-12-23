@@ -186,7 +186,7 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | Tool | Description |
 |------|-------------|
 | `undo` | Revert the most recent write (process-local stack) |
-| `redo` | Reapply an undone operation. The delete of a note that is already in Recently Deleted, or whose folder Notes does not tell, is not done again, because it could be permanent: the answer is `redone: false` with a `reason`. After an error, or a redo that is refused, there is nothing left to redo |
+| `redo` | Reapply an undone operation. The next `undo` restores the note as it was just before the `redo`, also when it was changed in Notes since the first `undo`. The delete of a note that is already in Recently Deleted, or whose folder Notes does not tell, is not done again, because it could be permanent: the answer is `redone: false` with a `reason`. After an error, or a redo that is refused, there is nothing left to redo |
 | `undo_history` | Show the in-memory undo history |
 
 `undo` reads the old state from Notes.app just before each write, and restores it as follows:
@@ -200,7 +200,7 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | `create_notes_batch` | One note for each `undo`, the last one first, also when the batch stopped at an error. The history keeps the last 50 changes. |
 | `delete_notes_batch`, `move_notes_batch`, folder tools | Not covered. |
 
-`update_note`, `delete_note` and `move_note` return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note, when the deleted note was already in Recently Deleted, and always with `--cli`, where every call is a process of its own. When `undo` cannot restore the old state it returns `undone: false` and a `reason`. If a note that was updated or deleted is gone by then, `captured_title` and `captured_body_html` hold what it contained, when that could be read.
+`update_note`, `delete_note`, `move_note` and a `redo` that worked return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note, when the deleted note was already in Recently Deleted, and always with `--cli`, where every call is a process of its own. When `undo` cannot restore the old state it returns `undone: false` and a `reason`. If a note that was updated or deleted is gone by then, `captured_title` and `captured_body_html` hold what it contained, when that could be read.
 
 Notes can answer a change with an error, or too late, after it made the change. The error of `create_note`, `update_note`, `delete_note`, `move_note` and `redo` then says that the change may have been made, and `captured_title` and `captured_body_html` hold what an updated or deleted note contained just before, also with `--cli`. A locked note has only the title. The next `undo` stops at such a change: it changes nothing, answers `undone: false` with the same content, and only another `undo` reverts the change before it. When Notes says before the first change that the note or the folder does not exist, there is no such step.
 
