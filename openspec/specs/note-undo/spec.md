@@ -598,7 +598,7 @@ Notes removes a note for good when it is deleted while it is in Recently Deleted
 | `create_notes_batch` | make the note | -1728 | not said |
 | `move_notes_batch` | move the note | -1728 | not said |
 | `delete_notes_batch` | delete the note | -1728 | not said |
-| `delete_notes_batch` | read the folder of the note | -1712 | not said |
+| `delete_notes_batch` | ask whether there is the note | -1712 | not said |
 
 #### Scenario: Moved note is not found under its old id
 
@@ -801,7 +801,33 @@ A folder counts as Recently Deleted when it has exactly that name, compared code
 | the folder `recently deleted` in an account | yes | deleted |
 | a folder without a name | no | folder not known |
 | the folder `Recently Deleted`, without what it is in | no | folder not known |
+| the folder `Recently Deleted`, in `missing value` | no | folder not known |
 | error -1728 or -1712 for the folder | no | folder not known |
 | that there is no note `n1` | no | error -1728, nothing was done |
 | error -1712 for whether there is a note `n1` | no | error -1712, nothing was done |
 | error -1712 or -1728 for the delete | yes | that error |
+
+#### Scenario: Look does not allow the delete
+
+- **WHEN** Notes does not tell the script that the note is in a folder other than Recently Deleted
+- **THEN** Notes gets no delete, and the answer does not say that the note was or may have been deleted
+
+##### Example: failed look before the delete of undo and redo
+
+- **GIVEN** the tool of each row with one step to take: for `undo` the `create_note` of a note, for `redo` the `delete_note` of note PK 3 of the test store, undone; and a Notes that answers the script as the row says, after it answered the read that `redo` does first
+- **WHEN** the tool is called
+- **THEN** the answer is the one of the row, Notes gets no delete, the undo depth is the one of the row, and the redo depth is 0
+
+| Tool | Notes answers | Answer | Undo depth |
+| ---- | ------------- | ------ | ---------- |
+| `undo` | error -1712 for whether there is the note | that error | 1 |
+| `undo` | that there is no such note | `undone: false` with a reason | 0 |
+| `redo` | a folder without a name | `redone: false` with a reason | 0 |
+| `redo` | error -1712 for whether there is the note | that error | 0 |
+| `redo` | that there is no such note | error -1728 | 0 |
+
+##### Example: folder that is not told to a batch
+
+- **GIVEN** note PK 3 of the test store, and a Notes that does not tell its folder
+- **WHEN** `delete_notes_batch` is called with PK 3
+- **THEN** the call fails because the folder is not known, its text does not say that the item may have been done, and Notes gets no delete
