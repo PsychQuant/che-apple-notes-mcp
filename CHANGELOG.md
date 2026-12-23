@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A list or an object for an argument that has to be text is an error that names the argument, and nothing is done. It counted as not given: `create_note` made a note without its body and reported success, `update_note` changed only the title, and `create_notes_batch` made notes that were `Untitled`, empty or in the default folder. `list_notes` left out the filter, so it answered with the notes of every folder. This holds for every tool, over MCP and with JSON on the standard input of `--cli`. (#54, #35)
+- `list_notes` with a `created_after`, `created_before`, `modified_after` or `modified_before` that it cannot read is an error that names the argument. It left out the filter and answered with the notes of every date, also for a date without a time such as `2030-01-01`. The date needs a time and a time zone, for example `2030-01-01T00:00:00Z`. (#34)
 
 ## [0.4.0] - 2026-12-23
 
