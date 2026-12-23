@@ -21,7 +21,7 @@ This extension accesses the following data on your Mac:
 | Path | What it reads | Permission |
 |------|---------------|------------|
 | SQLite direct | `~/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite` | Full Disk Access (optional, for fast reads) |
-| SQLite direct | `~/Library/Containers/com.apple.Notes/Data/Library/Notes/NotesV<number>.storedata`, the names of the accounts only | Full Disk Access (the same) |
+| SQLite direct | `~/Library/Containers/com.apple.Notes/Data/Library/Notes/NotesV<number>.storedata`, only the accounts: their names, kinds and identifiers, and whether they are on or were moved. An answer has only the names | Full Disk Access (the same) |
 | AppleScript | Notes.app live state via automation | Automation permission for Notes.app |
 
 ## Data Processing

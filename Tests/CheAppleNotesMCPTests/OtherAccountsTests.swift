@@ -12,7 +12,7 @@ import Testing
         directory = try TemporaryDirectory()
     }
 
-    private static let sentence = "This answer has no folders and no notes of these accounts, because Notes does not have them in the store that this server reads: Office, me@example.com."
+    private static let sentence = "Notes keeps other accounts outside the store that this server reads, and this answer has no folders and no notes of them: Office, me@example.com."
 
     private func makeServer(accounts: @escaping (Set<String>) throws -> [String] = { _ in ["Office", "me@example.com"] }) async throws -> CheAppleNotesMCPServer {
         let url = directory.url.appendingPathComponent("NoteStore.sqlite")
@@ -135,6 +135,23 @@ import Testing
         #expect(await texts(server, "list_folders").count == 1)
         try run(["INSERT INTO ZACCOUNT VALUES (3, 2, 1, 'Office', NULL, NULL, 0, 'ACCT-2'), (4, 2, 1, 'Home', NULL, NULL, NULL, 'ACCT-3')"], in: older)
         #expect(await texts(server, "list_folders").last?.hasSuffix(": Home, Office.") == true)
+    }
+
+    // spectra-scenario: notes-store-reading / Accounts are outside the store / which accounts are left out
+    @Test func `An account is left out only for its mark or for an identifier that the store has`() throws {
+        let older = directory.url.appendingPathComponent("NotesV7.storedata")
+        try run(Self.olderTables, in: older)
+        for inStore in [[], [""], ["ACCT-1"], ["", "acct-1"]] as [Set<String>] {
+            for identifier in [nil, "", "ACCT-1", "ACCT-2"] as [String?] {
+                for mark in [nil, 0, 1] as [Int?] {
+                    let values = "\(mark.map(String.init) ?? "NULL"), \(identifier.map { "'\($0)'" } ?? "NULL")"
+                    try run(["DELETE FROM ZACCOUNT", "INSERT INTO ZACCOUNT VALUES (1, 3, 1, 'Home', NULL, NULL, \(values))"], in: older)
+                    let leftOut = mark == 1 || identifier == "ACCT-1" && inStore.contains { $0.uppercased() == "ACCT-1" }
+                    let names = try OlderNotesStore.accountNames(in: directory.url, except: inStore)
+                    #expect(names == (leftOut ? [] : ["Home"]), "mark and identifier \(values), in the store \(inStore)")
+                }
+            }
+        }
     }
 
     // spectra-scenario: notes-store-reading / Accounts are outside the store / accounts of the older store

@@ -3,8 +3,8 @@ import SQLite3
 
 /// The store that Notes had before `NoteStore.sqlite`. Notes still keeps the
 /// accounts of the kinds IMAP and Exchange there, and `NotesStoreReader` does
-/// not read it. Only the names of these accounts are read here, so that an
-/// answer can say what it does not have without waiting for Notes.
+/// not read it. Only its accounts are read here, so that an answer can say
+/// what it does not have without waiting for Notes.
 enum OlderNotesStore {
     static let directory = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Containers/com.apple.Notes/Data/Library/Notes")
@@ -12,6 +12,7 @@ enum OlderNotesStore {
     /// Notes does not list the account that is only on this Mac, or one that is
     /// turned off. It gives an account the name that comes first here.
     /// The older store can keep the row of an account that Notes moved to the new one, and marks it so.
+    /// `ZPARENTACACCOUNTIDENTIFIER` is the identifier of the account in the system, and the only one that a row has.
     private static let accounts = """
         SELECT UPPER(COALESCE(a.ZPARENTACACCOUNTIDENTIFIER, '')), COALESCE(NULLIF(a.ZACCOUNTDESCRIPTION, ''), NULLIF(a.ZFULLNAME, ''), NULLIF(a.ZEMAILADDRESS, ''), '(unnamed)')
         FROM ZACCOUNT a JOIN Z_PRIMARYKEY p ON p.Z_ENT = a.Z_ENT
@@ -39,7 +40,7 @@ enum OlderNotesStore {
         defer { sqlite3_finalize(statement) }
         var step = sqlite3_prepare_v2(db, accounts, -1, &statement, nil)
         var found: [String] = []
-        let known = Set(identifiers.map { $0.uppercased() })
+        let known = Set(identifiers.map { $0.uppercased() }).subtracting([""])
         if step == SQLITE_OK {
             step = sqlite3_step(statement)
             while step == SQLITE_ROW {

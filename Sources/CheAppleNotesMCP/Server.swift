@@ -427,7 +427,7 @@ final class CheAppleNotesMCPServer {
         do {
             let names = try store.accountsOutside(Set(store.reader()?.listAccounts().map(\.identifier) ?? []))
             guard !names.isEmpty, account.map(names.contains) ?? true else { return nil }
-            return "This answer has no folders and no notes of these accounts, because Notes does not have them in the store that this server reads: \(names.joined(separator: ", "))."
+            return "Notes keeps other accounts outside the store that this server reads, and this answer has no folders and no notes of them: \(names.joined(separator: ", "))."
         } catch {
             return "Notes can have accounts that are not in the store that this server reads, and it could not be checked: \(error.localizedDescription)"
         }
