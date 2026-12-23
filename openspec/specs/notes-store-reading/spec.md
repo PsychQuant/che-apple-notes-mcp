@@ -506,7 +506,7 @@ Notes gives the folders and the notes as rows with several fields. A name can ha
 
 - **GIVEN** a server without a store, and a note that was made and changed on 2030-01-02 at 03:04:05 in the time zone of the Mac
 - **WHEN** `list_notes` and `get_note` are called, and `list_notes` on a server with a store with one of their dates as `created_after`
-- **THEN** the dates are that time in the form `2030-01-02T03:04:05Z`, in UTC, and the filter takes it
+- **THEN** the dates are the same moment in UTC, which is `2030-01-01T19:04:05Z` on a Mac at UTC+8, and the filter takes it
 
 ---
 ### Requirement: An answer SHALL name the accounts that the store does not have
