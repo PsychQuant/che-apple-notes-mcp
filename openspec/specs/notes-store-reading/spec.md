@@ -513,7 +513,7 @@ Notes gives the folders and the notes as rows with several fields. A name can ha
 
 Notes keeps some accounts, for example those of the kinds IMAP and Exchange, in an older store, `NotesV<number>.storedata` in its own container. Their folders and notes are not in the store that the server reads. When `list_folders`, `list_notes`, `list_notes_quick` or `search_notes` answers from the store, a second text after the list SHALL say so and name these accounts. The list SHALL have the form and the items that it has without them. With `--cli`, the text goes to the standard error, so the standard output has the list only. The error for an unknown `folder` of `list_notes` SHALL end with the same sentence.
 
-The names come from the older store with the highest number, which is read only, and Notes is not asked, so no list waits for it. The account that is only on this Mac and accounts that are turned off are left out, because Notes does not list them. The older store can keep the row of an account that Notes moved. An account SHALL be left out when Notes marks it there as moved, or when it has an identifier that an account of the store has too, and for no other reason but the two above. The identifier is the one of the account in the system, the only one that the older store has. The names are not compared: the two stores can have different ones for one account, and two accounts can have the same one. So the text says that it is about other accounts than those of the store. The text SHALL NOT be there when there is no such account, when the call has a `folder_id`, or when its `account` is another one. When the older store cannot be read, the text SHALL say that and give the reason. An answer from Notes has the folders of these accounts and needs no such text.
+The names come from the older store with the highest number, which is read only, and Notes is not asked, so no list waits for it. The account that is only on this Mac and accounts that are turned off are left out, because Notes does not list them. The older store can keep the row of an account that Notes moved. An account SHALL be left out when Notes marks it there as moved, or when it has an identifier that an account of the store has too, and for no other reason but the two above. The identifier is the one of the account in the system, the only one that the older store has. The names are not compared: the two stores can have different ones for one account, and two accounts can have the same one. So the text says that it is about other accounts than those of the store. The text SHALL NOT be there when there is no such account, when the call has a `folder_id`, or when its `account` is another one. Only an argument that the tool has counts: `search_notes` and `list_notes_quick` have neither `account` nor `folder_id`, and `list_folders` has no `folder_id`, so these change neither the list nor the text. When the older store cannot be read, the text SHALL say that and give the reason. An answer from Notes has the folders of these accounts and needs no such text.
 
 #### Scenario: Accounts are outside the store
 
@@ -531,6 +531,12 @@ The names come from the older store with the highest number, which is read only,
 - **GIVEN** the same stores, and a server without a store
 - **WHEN** `list_folders` and `list_notes` are called with the `account` `Home`, `list_notes` with a `folder_id`, `get_note`, `undo_history`, and `list_folders` without the store
 - **THEN** none of these answers has the second text
+
+##### Example: arguments that the tool does not have
+
+- **GIVEN** the same stores
+- **WHEN** `search_notes` and `list_notes_quick` are called with the `account` `Home` or with a `folder_id`, and `list_folders` with a `folder_id`
+- **THEN** each answer has the second text of the first example
 
 ##### Example: folder that is not in the store
 
