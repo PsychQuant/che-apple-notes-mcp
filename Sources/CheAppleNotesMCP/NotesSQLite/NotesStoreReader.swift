@@ -7,6 +7,12 @@ private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.sel
 /// throw on failure; typical call sites route to AppleScript fallback on throw.
 final class NotesStoreReader {
     private var db: OpaquePointer?
+    /// Calls arrive on several threads and share `db`, which SQLite does not
+    /// guard (`SQLITE_OPEN_NOMUTEX`). A function that uses it holds the lock to
+    /// its end, because `sqlite3_errmsg` tells the error of the last call on
+    /// `db`, whichever thread made it. It must not call another function that
+    /// takes the lock.
+    private let lock = NSLock()
     private let path: String
     private var entityIDs: [String: Int32] = [:]
     /// nil when the database does not say; ids then fall back to the note UUID.
@@ -74,12 +80,16 @@ final class NotesStoreReader {
     /// Force a passive WAL checkpoint. Call after AppleScript writes to pick up
     /// latest changes without waiting for Notes.app's idle flush.
     func checkpoint() {
+        lock.lock()
+        defer { lock.unlock() }
         sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_PASSIVE, nil, nil)
     }
 
     // MARK: - Accounts
 
     func listAccounts() throws -> [Account] {
+        lock.lock()
+        defer { lock.unlock() }
         let accountEnt = try entityID(for: "ICAccount")
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, SQLQueries.listAccounts, -1, &stmt, nil) == SQLITE_OK else {
@@ -107,6 +117,8 @@ final class NotesStoreReader {
     /// List folders with an optional shared filter.
     /// - Parameter sharedOnly: nil → all folders; true → only shared; false → only unshared.
     func listFolders(sharedOnly: Bool? = nil) throws -> [Folder] {
+        lock.lock()
+        defer { lock.unlock() }
         let folderEnt = try entityID(for: "ICFolder")
         let accountEnt = try entityID(for: "ICAccount")
 
@@ -197,6 +209,8 @@ final class NotesStoreReader {
     }
 
     func listNotes(options: NoteListOptions = NoteListOptions()) throws -> [Note] {
+        lock.lock()
+        defer { lock.unlock() }
         let noteEnt = try entityID(for: "ICNote")
         let folderEnt = try entityID(for: "ICFolder")
         let accountEnt = try entityID(for: "ICAccount")
@@ -357,6 +371,8 @@ final class NotesStoreReader {
     ///    nil — the item is shared but lacks a dedicated invitation record.
     /// 3. Neither hits → `ShareMetadata.notShared`.
     func getShareMetadata(identifier: String) throws -> ShareMetadata {
+        lock.lock()
+        defer { lock.unlock() }
         if let fromInvitation = try shareMetadataFromInvitation(identifier: identifier) {
             return fromInvitation
         }
@@ -439,6 +455,8 @@ final class NotesStoreReader {
         sharedOnly: Bool? = nil
     ) throws -> [Note] {
         guard !keywords.isEmpty else { return [] }
+        lock.lock()
+        defer { lock.unlock() }
 
         let noteEnt = try entityID(for: "ICNote")
         let folderEnt = try entityID(for: "ICFolder")

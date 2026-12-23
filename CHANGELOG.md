@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A read of the Notes store that fails is an error with the message of SQLite. It counted as the end of the rows, so with a store that was locked or damaged the read tools answered with an empty or shorter list, a note without its body, or `isShared: false`. `get_note` does not ask Notes instead when such a read fails. The tools that change notes said that the note does not exist; now they stop with the error before anything is changed, also in a batch. (#33)
 - `list_folders` is right in the first call after the column for hidden folders was added or removed while the server was running. (#33)
 - An empty list from Notes no longer stops the server. Without Full Disk Access, `list_notes` for a folder without notes ended the process, and the undo history was lost with it. (#15)
+- Calls that read the Notes store at the same time no longer stop the server. They used one SQLite connection without taking turns, so two overlapping calls of `get_note` could end the process, and the undo history was lost with it. Now one call reads after the other, and a read that fails keeps its own error. (#19)
 
 ## [0.3.0] - 2026-12-23
 

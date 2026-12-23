@@ -4,8 +4,22 @@ import SQLite3
 import Testing
 @testable import CheAppleNotesMCP
 
-/// Reads that fail in SQLite, on the folder store of
-/// `openspec/specs/notes-store-reading/spec.md` (#33). A second connection
+/// Calls the server the way the MCP library does: each request in a task of its own.
+private struct ReadClient: @unchecked Sendable {
+    let server: CheAppleNotesMCPServer
+
+    /// The answer, or the text of the error.
+    func call(_ tool: String, _ arguments: [String: Value] = [:]) async -> String {
+        do {
+            return try await server.executeToolCall(name: tool, arguments: arguments)
+        } catch {
+            return "Error: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// Reads that fail in SQLite, and reads that overlap, on the folder store of
+/// `openspec/specs/notes-store-reading/spec.md` (#33, #19). A second connection
 /// locks or changes the store while the server has it open.
 @Suite struct ReadFailureTests {
     private let directory: TemporaryDirectory
@@ -142,6 +156,64 @@ import Testing
         let server = try await makeServer()
         await expectFailedRead(code: SQLITE_CORRUPT, "database disk image is malformed") {
             _ = try await server.executeToolCall(name: tool, arguments: arguments)
+        }
+    }
+
+    // spectra-scenario: notes-store-reading / Calls read the store at the same time / overlapping calls of get_note
+    @Test func overlappingCallsOfGetNoteHaveTheAnswerOfASingleCall() async throws {
+        let client = ReadClient(server: try await makeServer())
+        let single = await client.call("get_note", ["id": "NOTE-3"])
+        #expect(single.contains("Groceries"))
+        for _ in 0..<2_000 {
+            async let first = client.call("get_note", ["id": "NOTE-3"])
+            async let second = client.call("get_note", ["id": "NOTE-3"])
+            try #require(await [first, second] == [single, single])
+        }
+    }
+
+    // spectra-scenario: notes-store-reading / Calls read the store at the same time / read tools that overlap
+    @Test func everyReadToolHasItsOwnAnswerWhileTheOthersRead() async throws {
+        let client = ReadClient(server: try await makeServer())
+        var single: [Int: String] = [:]
+        for (index, read) in Self.reads.enumerated() { single[index] = await client.call(read.tool, read.arguments) }
+        #expect(!single.values.contains { $0.hasPrefix("Error") })
+        for _ in 0..<500 {
+            let answers = await withTaskGroup(of: (Int, String).self) { group in
+                for (index, read) in Self.reads.enumerated() {
+                    group.addTask { (index, await client.call(read.tool, read.arguments)) }
+                }
+                return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+            }
+            try #require(answers == single)
+        }
+    }
+
+    /// No read tool uses these two. A tool that changes notes ends with a checkpoint.
+    @Test(arguments: ["checkpoint", "listAccounts"])
+    func theOtherUsesOfTheConnectionTakeTheirTurn(use: String) async throws {
+        nonisolated(unsafe) let reader = try NotesStoreReader(at: url)
+        await withTaskGroup(of: Bool.self) { group in
+            for _ in 0..<4_000 {
+                group.addTask {
+                    if use == "checkpoint" { reader.checkpoint(); return true }
+                    return (try? reader.listAccounts().map(\.name)) == ["Home"]
+                }
+                group.addTask { (try? reader.listNotes().map(\.title)) == ["Groceries"] }
+            }
+            for await right in group { #expect(right) }
+        }
+    }
+
+    // spectra-scenario: notes-store-reading / Calls read the store at the same time / failed read next to one that succeeds
+    @Test func aReadThatFailsKeepsItsErrorWhenAnotherOneSucceeds() async throws {
+        try damage("ZICNOTEDATA")
+        let client = ReadClient(server: try await makeServer())
+        let notes = await client.call("list_notes")
+        #expect(notes.contains("Groceries"))
+        for _ in 0..<2_000 {
+            async let failed = client.call("get_note", ["id": "NOTE-3"])
+            async let other = client.call("list_notes")
+            try #require(await [failed, other] == ["Error: SQL step failed (code 11): database disk image is malformed", notes])
         }
     }
 
