@@ -70,6 +70,31 @@ import Testing
         #expect(Array(notes.keys) == titles)
     }
 
+    // spectra-scenario: notes-store-reading / No folder has the name / folder name that matches no folder
+    @Test(arguments: [false, true])
+    func listNotesRefusesAFolderNameThatMatchesNoFolder(hiddenColumn: Bool) async throws {
+        let server = try await makeServer(hiddenColumn: hiddenColumn)
+        try await expectRefusal(["folder": "Inbx"], "There is no folder named \"Inbx\".", on: server)
+    }
+
+    // spectra-scenario: notes-store-reading / No folder has the name / folder name in another account
+    @Test func listNotesRefusesAFolderNameThatTheAccountDoesNotHave() async throws {
+        try await expectRefusal(
+            ["folder": "Inbox", "account": "Work"], "There is no folder named \"Inbox\" in the account \"Work\".",
+            on: makeServer()
+        )
+    }
+
+    /// `list_notes` with these arguments answers with this error, not with notes.
+    private func expectRefusal(
+        _ arguments: [String: Value], _ message: String, on server: CheAppleNotesMCPServer
+    ) async throws {
+        let error = await #expect(throws: NotesServerError.self) {
+            _ = try await server.executeToolCall(name: "list_notes", arguments: arguments)
+        }
+        #expect(error?.errorDescription == message)
+    }
+
     // spectra-scenario: notes-store-reading / Store has the column / hidden folder with the column
     @Test func listFoldersReportsAHiddenFolder() async throws {
         let folders = try await call("list_folders", on: makeServer(hiddenColumn: true))
