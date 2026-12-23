@@ -114,7 +114,7 @@ final class CheAppleNotesMCPServer {
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "id": .object(["type": .string("string"), "description": .string("Folder id (x-coredata://...)")]),
+                        "id": .object(["type": .string("string"), "description": .string("Folder id, as list_folders or create_folder returns it")]),
                         "title": .object(["type": .string("string"), "description": .string("New folder name")])
                     ]),
                     "required": .array([.string("id"), .string("title")])
@@ -127,7 +127,7 @@ final class CheAppleNotesMCPServer {
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "id": .object(["type": .string("string"), "description": .string("Folder id")])
+                        "id": .object(["type": .string("string"), "description": .string("Folder id, as list_folders or create_folder returns it")])
                     ]),
                     "required": .array([.string("id")])
                 ]),
@@ -282,7 +282,7 @@ final class CheAppleNotesMCPServer {
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "id": .object(["type": .string("string"), "description": .string("Folder id (x-coredata://... URL form)")])
+                        "id": .object(["type": .string("string"), "description": .string("Folder id, as list_folders or create_folder returns it")])
                     ]),
                     "required": .array([.string("id")])
                 ]),
@@ -518,14 +518,14 @@ final class CheAppleNotesMCPServer {
     private func handleUpdateFolder(_ args: [String: Value]) throws -> String {
         let id = try requireString(args, "id")
         let title = try requireString(args, "title")
-        _ = try applescript.renameFolder(id: id, newTitle: title)
+        _ = try applescript.renameFolder(id: folderIDForNotes(id), newTitle: title)
         sqlite?.checkpoint()
         return jsonify(["id": id, "title": title])
     }
 
     private func handleDeleteFolder(_ args: [String: Value]) throws -> String {
         let id = try requireString(args, "id")
-        try applescript.deleteFolder(id: id)
+        try applescript.deleteFolder(id: folderIDForNotes(id))
         sqlite?.checkpoint()
         return jsonify(["id": id, "deleted": true])
     }
@@ -908,7 +908,7 @@ final class CheAppleNotesMCPServer {
 
     private func handlePrepareShareFolder(_ args: [String: Value]) throws -> String {
         let id = try requireString(args, "id")
-        try applescript.prepareShareFolder(id: id)
+        try applescript.prepareShareFolder(id: folderIDForNotes(id))
         return jsonify(["prepared": true, "id": id] as [String: Any])
     }
 
@@ -1236,6 +1236,10 @@ final class CheAppleNotesMCPServer {
             throw NotesServerError.invalidArgument("missing required argument: \(key)")
         }
         return s
+    }
+
+    private func folderIDForNotes(_ id: String) throws -> String {
+        try FolderIDResolver(store: sqlite).resolve(id)
     }
 
     private func requireNoteID(_ args: [String: Value]) throws -> String {
