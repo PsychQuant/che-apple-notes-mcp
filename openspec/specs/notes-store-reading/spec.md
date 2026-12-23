@@ -177,7 +177,7 @@ Without the permission to read the store, the server gets the lists of `list_not
 
 #### Scenario: Notes has nothing to list
 
-- **WHEN** the server has no store, and Notes answers a read tool with an empty list
+- **WHEN** the server has no permission to read the store, and Notes answers `list_notes` or `list_folders` with an empty list
 - **THEN** the answer of the tool is an empty list, and the server takes the next call
 
 ##### Example: folder without notes
