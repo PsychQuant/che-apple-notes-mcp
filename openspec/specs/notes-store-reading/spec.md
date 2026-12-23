@@ -513,7 +513,7 @@ Notes gives the folders and the notes as rows with several fields. A name can ha
 
 Notes keeps some accounts, for example those of the kinds IMAP and Exchange, in an older store, `NotesV<number>.storedata` in its own container. Their folders and notes are not in the store that the server reads. When `list_folders`, `list_notes`, `list_notes_quick` or `search_notes` answers from the store, a second text after the list SHALL say so and name these accounts. The list SHALL have the form and the items that it has without them. With `--cli`, the text goes to the standard error, so the standard output has the list only. The error for an unknown `folder` of `list_notes` SHALL end with the same sentence.
 
-The names come from the older store with the highest number, which is read only, and Notes is not asked, so no list waits for it. The account that is only on this Mac and accounts that are turned off are left out, because Notes does not list them. An account whose name the store has too SHALL NOT be named: the older store can keep a row of an account that Notes moved. The text SHALL NOT be there when there is no such account, when the call has a `folder_id`, or when its `account` is another one. When the older store cannot be read, the text SHALL say that and give the reason. An answer from Notes has the folders of these accounts and needs no such text.
+The names come from the older store with the highest number, which is read only, and Notes is not asked, so no list waits for it. The account that is only on this Mac and accounts that are turned off are left out, because Notes does not list them. The older store can keep the row of an account that Notes moved. An account that Notes marks there as moved, or whose identifier the store has too, SHALL NOT be named. The names are not compared: the two stores can have different ones for one account, and two accounts can have the same one. The text SHALL NOT be there when there is no such account, when the call has a `folder_id`, or when its `account` is another one. When the older store cannot be read, the text SHALL say that and give the reason. An answer from Notes has the folders of these accounts and needs no such text.
 
 #### Scenario: Accounts are outside the store
 
@@ -546,9 +546,9 @@ The names come from the older store with the highest number, which is read only,
 
 ##### Example: account that both stores have
 
-- **GIVEN** the folder store with the account `Home`, and an older store with `Home` and `Office`, or with `Home` alone
+- **GIVEN** the folder store with the account `Home`, whose identifier is `ACCT-1`, and an older store with the account `Home (mail)` with the identifier `acct-1`, and `Moved`, which is marked as moved; and the same with two more accounts, `Office` and another `Home`, which have other identifiers
 - **WHEN** `list_folders` is called
-- **THEN** the second text names `Office` only, and with `Home` alone there is no second text
+- **THEN** the first list has no second text, and the second text of the other one names `Home` and `Office`
 
 ##### Example: accounts of the older store
 
