@@ -8,7 +8,7 @@ import MCP
 final class CheAppleNotesMCPServer {
     private let server: Server
     private let transport: StdioTransport
-    private let tools: [Tool]
+    let tools: [Tool]
 
     private let capabilities: Capabilities
     private var sqlite: NotesStoreReader?
@@ -419,6 +419,7 @@ final class CheAppleNotesMCPServer {
                 "\(lost) looks like a data URL (data:…,…), and such a text does not arrive as it was sent. Nothing was done. A text that does not begin with \"data:\" arrives."
             )
         }
+        try Self.refuseNotText(textArguments(of: name), in: arguments)
         switch name {
         case "list_folders":       return try handleListFolders(arguments)
         case "list_notes":         return try handleListNotes(arguments)
@@ -870,6 +871,7 @@ final class CheAppleNotesMCPServer {
             guard case .object(let obj) = v else {
                 throw NotesServerError.invalidArgument("notes[] must contain objects")
             }
+            try Self.refuseNotText(["title", "body_text", "body_html", "folder", "account"], in: obj, at: "notes[\(entries.count)].")
             let title = obj["title"]?.stringValue ?? "Untitled"
             let bodyHTML = try BodyFormatter.resolve(
                 bodyText: obj["body_text"]?.stringValue,
@@ -1120,6 +1122,19 @@ final class CheAppleNotesMCPServer {
     private func parseISODate(_ s: String?) -> Date? {
         guard let s else { return nil }
         return iso8601.date(from: s)
+    }
+
+    /// `stringValue` is nil for a list and for an object, as it is for an argument
+    /// that is not given, so a tool would leave the text out and report success.
+    private static func refuseNotText(_ names: Set<String>, in fields: [String: Value], at path: String = "") throws {
+        for name in names.sorted() {
+            switch fields[name] {
+            case .array, .object:
+                throw NotesServerError.invalidArgument("\(path)\(name) is not text. Nothing was done.")
+            default:
+                continue
+            }
+        }
     }
 
     private func requireString(_ args: [String: Value], _ key: String) throws -> String {
