@@ -111,6 +111,8 @@ enum NoteScriptBuilder {
         """
     }
 
+    /// Does not read the note after the move: when that fails, the script fails
+    /// although the note was moved.
     static func moveNote(id: String, toFolderName: String, account: String?) -> String {
         let target: String
         if let a = account {
@@ -121,7 +123,7 @@ enum NoteScriptBuilder {
         return """
         tell application "Notes"
             move note id \(AppleScriptEscape.quote(id)) to \(target)
-            return id of note id \(AppleScriptEscape.quote(id))
+            return "moved"
         end tell
         """
     }

@@ -7,7 +7,7 @@ struct BatchStopped: LocalizedError {
     /// The id of a note, or the entry of `notes`.
     let item: String
     let cause: Error
-    /// Notes was asked to do the item and did not answer in time.
+    /// Notes was asked to do the item, and the error does not say that it did not.
     let mayHaveBeenDone: Bool
     /// What was done, as a JSON object.
     let details: String

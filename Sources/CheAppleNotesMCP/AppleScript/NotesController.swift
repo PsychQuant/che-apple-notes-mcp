@@ -145,8 +145,8 @@ final class NotesController {
         _ = try runReturningString(NoteScriptBuilder.deleteNote(id: id))
     }
 
-    func moveNote(id: String, toFolderName: String, account: String?) throws -> String {
-        try runReturningString(NoteScriptBuilder.moveNote(
+    func moveNote(id: String, toFolderName: String, account: String?) throws {
+        _ = try runReturningString(NoteScriptBuilder.moveNote(
             id: id, toFolderName: toFolderName, account: account
         ))
     }

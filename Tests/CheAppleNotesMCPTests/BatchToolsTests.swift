@@ -109,21 +109,26 @@ import Testing
         #expect(notes.notes[old]?.folderID == TestStore.inboxID)
     }
 
-    // spectra-scenario: note-undo / Notes does not answer in time / write or look does not answer in time
-    @Test(arguments: ["create_notes_batch", "move_notes_batch", "delete_notes_batch"])
-    func `A write that is not answered in time may have been done`(tool: String) async throws {
+    // spectra-scenario: note-undo / Notes does not say whether the item was done / write or look fails
+    @Test(
+        arguments: ["create_notes_batch", "move_notes_batch", "delete_notes_batch"],
+        [(number: -1712, doubt: true), (number: -609, doubt: true), (number: -1728, doubt: false)]
+    )
+    func `A write that failed may have been done unless Notes had nothing to write to`(
+        tool: String, error: (number: Int, doubt: Bool)
+    ) async throws {
         let server = await makeServer()
-        notes.answersLate = true
+        notes.writeError = NotesController.ControllerError.executionFailed(number: error.number, message: "No.")
 
         let text = try await failure(
             server, tool, ["ids": ids(known), "folder": .string("Archive"), "notes": .array([entry("One")])]
         )
-        #expect(text.contains("-1712"))
-        #expect(text.contains("may have been done"))
+        #expect(text.contains("\(error.number)"))
+        #expect(text.contains("may have been done") == error.doubt)
         #expect(notes.writes.count == 1)
     }
 
-    // spectra-scenario: note-undo / Notes does not answer in time / write or look does not answer in time
+    // spectra-scenario: note-undo / Notes does not say whether the item was done / write or look fails
     @Test func `A look that is not answered in time deletes nothing`() async throws {
         let server = await makeServer()
         notes.readError = FakeNotes.timedOut
@@ -133,6 +138,19 @@ import Testing
         #expect(!text.contains("may have been done"))
         #expect(try details(text)["failed"] as? String == known)
         #expect(notes.writes.isEmpty)
+    }
+
+    // spectra-scenario: note-undo / Moved note is not found under its old id / moved notes cannot be found again
+    @Test func `A note that is gone from its old id counts as moved`() async throws {
+        let scripts = NotesController { source in
+            let isRead = source.split(separator: "\n").contains { $0.contains("note id") && !$0.contains("move note id") }
+            if isRead { throw FakeNotes.noSuchObject }
+            return NSAppleEventDescriptor(string: "moved")
+        }
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: scripts)
+
+        let done = try await call(server, "move_notes_batch", ["ids": ids(known, unknown), "folder": .string("Archive")])
+        #expect(done["moved_count"] as? Int == 2)
     }
 
     // MARK: - Notes in Recently Deleted

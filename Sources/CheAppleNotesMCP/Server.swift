@@ -306,7 +306,7 @@ final class CheAppleNotesMCPServer {
             // Batch
             Tool(
                 name: "create_notes_batch",
-                description: "Create multiple notes, in the order given. If one fails, the tool stops there; the error says which notes were made (ids) and which entry of notes failed (failed_index, counted from 0), and the notes that were made stay and can be undone.",
+                description: "Create multiple notes, in the order given. If one fails, the tool stops there; the error says which notes were made (ids) and which entry of notes failed (failed_index, counted from 0), and the notes that were made stay. undo reverts them one at a time, up to the last 50.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -335,7 +335,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "delete_notes_batch",
-                description: "Move multiple notes to Recently Deleted, in the order given. A note that is already there stays there and is named in already_in_recently_deleted; a note that is named twice counts once. If one fails, the tool stops there, and the error says which notes were deleted, which one failed and which were not tried. undo does not cover this tool.",
+                description: "Delete multiple notes, in the order given. Notes moves them to Recently Deleted; an account that has none, such as one outside iCloud, deletes them permanently. A note that is already in Recently Deleted stays there and is named in already_in_recently_deleted; a note that is named twice counts once. If one fails, the tool stops there, and the error says which notes were deleted, which one failed and which were not tried. undo does not cover this tool.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -687,7 +687,7 @@ final class CheAppleNotesMCPServer {
             guard let folderID = before.folderID else { throw Self.folderUnknown }
             return .move(id: id, fromFolderID: folderID, toFolder: folder, toAccount: account)
         }
-        _ = try applescript.moveNote(id: id, toFolderName: folder, account: account)
+        try applescript.moveNote(id: id, toFolderName: folder, account: account)
         return finishWrite(operation, result: ["id": id, "moved_to": folder])
     }
 
@@ -846,7 +846,7 @@ final class CheAppleNotesMCPServer {
         defer { sqlite?.checkpoint() }
         for (index, id) in ids.enumerated() {
             do {
-                _ = try applescript.moveNote(id: id, toFolderName: folder, account: account)
+                try applescript.moveNote(id: id, toFolderName: folder, account: account)
             } catch {
                 throw stopped(
                     "move_notes_batch", at: id, error,
@@ -896,13 +896,15 @@ final class CheAppleNotesMCPServer {
         return jsonify(result)
     }
 
+    /// Notes can fail after it did what was asked, so every error leaves a doubt
+    /// except that there is no such note or folder.
     /// - Parameter asked: whether Notes was asked to do the item, not only to tell about it.
     private func stopped(
         _ tool: String, at item: String, _ error: Error, asked: Bool = true, _ done: [String: Any]
     ) -> BatchStopped {
-        let isTimeout = (error as? NotesController.ControllerError)?.isTimeout ?? false
+        let isRefused = (error as? NotesController.ControllerError)?.isNoSuchObject ?? false
         return BatchStopped(
-            tool: tool, item: item, cause: error, mayHaveBeenDone: asked && isTimeout, details: jsonify(done)
+            tool: tool, item: item, cause: error, mayHaveBeenDone: asked && !isRefused, details: jsonify(done)
         )
     }
 
@@ -957,7 +959,7 @@ final class CheAppleNotesMCPServer {
                 }
                 try applescript.deleteNote(id: id)
             case .move(let id, _, let toFolder, let account):
-                _ = try applescript.moveNote(id: id, toFolderName: toFolder, account: account)
+                try applescript.moveNote(id: id, toFolderName: toFolder, account: account)
             case .notCaptured(_, let reason):
                 // Never undone, so it never reaches the redo stack.
                 return jsonify(["redone": false, "reason": reason] as [String: Any])

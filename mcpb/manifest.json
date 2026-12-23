@@ -42,7 +42,7 @@
     { "name": "search_notes", "description": "SQL LIKE keyword search over title + snippet; any or all match mode" },
     { "name": "create_notes_batch", "description": "Create multiple notes" },
     { "name": "move_notes_batch", "description": "Move multiple notes to the same destination folder" },
-    { "name": "delete_notes_batch", "description": "Move multiple notes to Recently Deleted" },
+    { "name": "delete_notes_batch", "description": "Delete multiple notes; those already in Recently Deleted stay there" },
     { "name": "undo", "description": "Revert the most recent write operation (process-local stack)" },
     { "name": "redo", "description": "Reapply an undone operation" },
     { "name": "undo_history", "description": "List the in-memory undo history" }

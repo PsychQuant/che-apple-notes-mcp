@@ -115,8 +115,6 @@ class FakeNotes: NotesScripting {
     var writeDelay: TimeInterval = 0
     /// Notes makes the note again, but its answer comes too late.
     var recreateTimesOut = false
-    /// Notes makes, moves or deletes a note, but its answer comes too late.
-    var answersLate = false
 
     private func note(_ id: String) throws -> StoredNote {
         guard let note = notes[id] else { throw Self.noSuchObject }
@@ -151,16 +149,13 @@ class FakeNotes: NotesScripting {
         } else {
             notes[id]?.folderID = Self.trashID
         }
-        if answersLate { throw Self.timedOut }
     }
 
-    func moveNote(id: String, toFolderName: String, account: String?) throws -> String {
+    func moveNote(id: String, toFolderName: String, account: String?) throws {
         try write("move \(id)")
         _ = try note(id)
         guard let folder = folders.first(where: { $0.value == toFolderName }) else { throw Self.noSuchObject }
         notes[id]?.folderID = folder.key
-        if answersLate { throw Self.timedOut }
-        return id
     }
 
     func moveNote(id: String, toFolderID: String) throws -> String {
@@ -217,7 +212,6 @@ class FakeNotes: NotesScripting {
         guard let folderID = folders.first(where: { $0.value == folder ?? "Inbox" })?.key else { throw Self.noSuchObject }
         let id = "x-coredata://STORE-1/ICNote/p\(100 + notes.count)"
         notes[id] = StoredNote(title: title, body: bodyHTML, folderID: folderID)
-        if answersLate { throw Self.timedOut }
         return id
     }
     func listNotesInFolder(_ folderName: String, account: String?, limit: Int?) throws -> [NotesController.ASNoteRow] { [] }
