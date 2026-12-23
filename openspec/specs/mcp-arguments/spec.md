@@ -97,7 +97,7 @@ The schema of a tool tells which arguments are text. When such an argument arriv
 ---
 ### Requirement: An argument with another type than its schema declares SHALL be refused
 
-The schema of a tool tells which arguments are a whole number, a switch (`true` or `false`) or a list. When such an argument arrives as anything else, the call SHALL be answered with an error that names the argument and says that it is not a whole number, not `true` or `false`, or not a list, and the tool SHALL NOT run, so nothing is written and nothing is read. A text SHALL NOT be read as one of these, also when it looks like one, for example `"1"`. Null still counts as not given. This holds for an MCP call and for `--cli`. What the entries of a list have to be is not part of this requirement.
+The schema of a tool tells which arguments are a whole number, a switch (`true` or `false`) or a list. When such an argument arrives as anything else, the call SHALL be answered with an error that names the argument and says that it is not a whole number, not `true` or `false`, or not a list, and the tool SHALL NOT run, so nothing is written and nothing is read. A text SHALL NOT be read as one of these, also when it looks like one, for example `"1"`. Null still counts as not given. This holds for an MCP call and for `--cli`. A number that JSON writes with an empty fraction, such as `5.0`, arrives as the whole number and SHALL be accepted; the value of an option of `--cli` is read as typed, so there `5.0` is refused. An entry of `keywords` that is a list or an object SHALL be refused in the same way, with its place, for example `keywords[1]`; a number, `true` or `false` counts as its text there, and null is left out. The entries of `notes` and `ids` have requirements of their own.
 
 #### Scenario: Argument has another type
 
@@ -125,6 +125,17 @@ The schema of a tool tells which arguments are a whole number, a switch (`true` 
 | `create_notes_batch` | | | `notes` |
 | `move_notes_batch`, `delete_notes_batch` | | | `ids` |
 
+#### Scenario: Keyword is a list or an object
+
+- **WHEN** `search_notes` is called and an entry of `keywords` is a list or an object
+- **THEN** the answer is an error that names the entry, and nothing is searched
+
+##### Example: object among the keywords
+
+- **GIVEN** the test store, with the note `Groceries`
+- **WHEN** `search_notes` is called with the `keywords` `["Groceries", {"a": "Groceries"}]` and `["Groceries", ["Groceries"]]`, over MCP, with the option `--keywords` and with JSON on the standard input
+- **THEN** each call is the error `keywords[1] is not text. Nothing was done.`
+
 #### Scenario: Argument has its type or is null
 
 - **WHEN** such an argument has the type that the schema declares, or is null
@@ -135,3 +146,25 @@ The schema of a tool tells which arguments are a whole number, a switch (`true` 
 - **GIVEN** the test store
 - **WHEN** `list_notes` is called with the `limit` 0, and with each of its arguments in the table null, and `search_notes` with the `keywords` `["Groceries"]`, `shared` `false` and the `limit` 5
 - **THEN** the first answer has no note, the answers with null are the one of `list_notes` without arguments, and the last one is the answer for the `keyword` `Groceries`
+
+---
+### Requirement: A value that is not in the list of its argument SHALL be refused
+
+The schema of a tool gives a list of the values for some arguments: `match_mode`, `sort` and `range`. When such an argument has another value, the call SHALL be answered with an error that names the argument and its values, and the tool SHALL NOT run. Upper and lower case count, and an empty text is another value. Null counts as not given. This holds over MCP and with `--cli`.
+
+#### Scenario: Argument is not in the list of the schema
+
+- **WHEN** a tool is called with an argument whose schema has a list of values
+- **THEN** a value that is not in the list is an error that names the argument, and a value of the list, or null, is taken
+
+##### Example: other text for each of them
+
+- **GIVEN** the test store
+- **WHEN** `search_notes` is called with the `match_mode` `ALL` and an empty one, `list_notes` with the `sort` `ascending` and true, and `list_notes_quick` with the `range` `yesterday`, and `search_notes` with `--cli` and `--match_mode al`
+- **THEN** the calls are the errors `match_mode is not one of any, all. Nothing was done.`, `sort is not one of asc, desc. Nothing was done.` and `range is not one of recent, today, this_week, pinned. Nothing was done.`
+
+##### Example: values of the list and null
+
+- **GIVEN** the test store
+- **WHEN** `search_notes` is called with each `match_mode` and with null, `list_notes` with each `sort` and with null, and `list_notes_quick` with each `range`
+- **THEN** no call is an error

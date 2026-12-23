@@ -9,6 +9,12 @@ enum CLIRunner {
         case danglingKey(String)
         case missingToolField
         case invalidJSON(String)
+        case strayWord(String, after: String?)
+        case wordBeforeCLI(String)
+        case repeatedOption(String)
+        case unknownField(String)
+        case argumentsNotObject
+        case unknownName(String, of: String, has: [String])
 
         var errorDescription: String? {
             switch self {
@@ -20,6 +26,20 @@ enum CLIRunner {
                 return "JSON input must contain a 'tool' field. Expected: {\"tool\":\"...\",\"arguments\":{...}}"
             case .invalidJSON(let detail):
                 return "Invalid JSON input: \(detail)"
+            case .strayWord(let word, let option):
+                let place = option.map { ", after \($0)" } ?? ""
+                return "\"\(word)\" belongs to no option\(place). A value with a space needs quotation marks. Nothing was done."
+            case .wordBeforeCLI(let word):
+                return "\"\(word)\" is in front of --cli. Options belong after the name of the tool. Nothing was done."
+            case .repeatedOption(let option):
+                return "\(option) is given more than once. Nothing was done."
+            case .unknownField(let name):
+                return "JSON input has only the fields \"tool\" and \"arguments\", and not \"\(name)\". Nothing was done."
+            case .argumentsNotObject:
+                return "\"arguments\" has to be an object. Nothing was done."
+            case .unknownName(let name, let owner, let names):
+                let takes = names.isEmpty ? "none" : names.joined(separator: ", ")
+                return "\(owner) has no argument \"\(name)\". It takes \(takes). Nothing was done."
             }
         }
     }
@@ -34,18 +54,22 @@ enum CLIRunner {
         let toolName = args[cliIndex + 1]
 
         var arguments: [String: String] = [:]
+        var last: String?
         var i = cliIndex + 2
         while i < args.count {
             let arg = args[i]
             guard arg.hasPrefix("--") else {
-                i += 1
-                continue
+                throw CLIError.strayWord(arg, after: last)
             }
             let key = String(arg.dropFirst(2))
             guard i + 1 < args.count else {
                 throw CLIError.danglingKey(key)
             }
+            guard arguments[key] == nil else {
+                throw CLIError.repeatedOption(arg)
+            }
             arguments[key] = args[i + 1]
+            last = "\(arg) \"\(args[i + 1])\""
             i += 2
         }
 
@@ -114,14 +138,57 @@ enum CLIRunner {
             throw CLIError.missingToolField
         }
 
-        var arguments: [String: Value] = [:]
-        if let args = json["arguments"] as? [String: Any] {
-            for (key, value) in args {
-                arguments[key] = jsonToValue(value)
-            }
+        if let unknown = json.filter({ !["tool", "arguments"].contains($0.key) && !($0.value is NSNull) }).keys.min() {
+            throw CLIError.unknownField(unknown)
         }
 
-        return (toolName, arguments)
+        switch json["arguments"] {
+        case nil, is NSNull:
+            return (toolName, [:])
+        case let arguments as [String: Any]:
+            return (toolName, arguments.mapValues(jsonToValue))
+        default:
+            throw CLIError.argumentsNotObject
+        }
+    }
+
+    /// The call that the options, or the JSON on the standard input, ask for.
+    /// - Parameter standardInput: its text, or nil when it is a terminal.
+    static func readCall(
+        _ args: [String], standardInput: () -> String?, for server: CheAppleNotesMCPServer
+    ) throws -> (tool: String, arguments: [String: Value]) {
+        // The first word is the path of the program.
+        if args.count > 1, args[1] != "--cli" { throw CLIError.wordBeforeCLI(args[1]) }
+        let call: (tool: String, arguments: [String: Value])
+        if hasToolNameInArgs(args) {
+            call = try parseOptions(args, for: server)
+        } else {
+            // Options without the name of a tool would be ignored next to the JSON.
+            guard args.last == "--cli",
+                  let input = standardInput()?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !input.isEmpty
+            else {
+                throw CLIError.missingToolName
+            }
+            call = try parseJSONInputToValues(input)
+        }
+        // An unknown tool is an error of the call itself.
+        guard let names = server.argumentNames(of: call.tool) else { return call }
+        try refuseUnknownNames(in: call.arguments, of: call.tool, has: names)
+        if names.contains("notes"), case .array(let entries)? = call.arguments["notes"] {
+            for (index, entry) in entries.enumerated() {
+                guard case .object(let fields) = entry else { continue }
+                try refuseUnknownNames(in: fields, of: "notes[\(index)]", has: CheAppleNotesMCPServer.noteEntryFields)
+            }
+        }
+        return call
+    }
+
+    /// A name with the value null is not given, so it stops nothing.
+    private static func refuseUnknownNames(in fields: [String: Value], of owner: String, has names: Set<String>) throws {
+        if let unknown = fields.filter({ $0.value != .null && !names.contains($0.key) }).keys.min() {
+            throw CLIError.unknownName(unknown, of: owner, has: names.sorted())
+        }
     }
 
     private static func hasToolNameInArgs(_ args: [String]) -> Bool {
@@ -133,22 +200,10 @@ enum CLIRunner {
 
     static func run(server: CheAppleNotesMCPServer, args: [String]) async {
         do {
-            let toolName: String
-            let mcpArgs: [String: Value]
-
-            if hasToolNameInArgs(args) {
-                (toolName, mcpArgs) = try parseOptions(args, for: server)
-            } else if isatty(fileno(stdin)) == 0 {
-                let inputData = FileHandle.standardInput.readDataToEndOfFile()
-                guard let input = String(data: inputData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !input.isEmpty
-                else {
-                    throw CLIError.missingToolName
-                }
-                (toolName, mcpArgs) = try parseJSONInputToValues(input)
-            } else {
-                throw CLIError.missingToolName
-            }
+            let (toolName, mcpArgs) = try readCall(args, standardInput: {
+                guard isatty(fileno(stdin)) == 0 else { return nil }
+                return String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8)
+            }, for: server)
 
             let result = try await server.executeToolCall(name: toolName, arguments: mcpArgs)
             print(result)

@@ -112,4 +112,151 @@ import Testing
         #expect(try await options("list_notes", "--limit", "0") == "[\n\n]")
         #expect(try await options("delete_notes_batch", "--ids", "[\"NOTE-3\"]").contains("\"deleted_count\" : 1"))
     }
+
+    // MARK: - Input that cannot be used
+
+    /// What `--cli` answers to these words, with JSON on the standard input or without it.
+    private func run(_ words: [String], input: String? = nil) async -> String {
+        do {
+            let call = try CLIRunner.readCall(["CheAppleNotesMCP", "--cli"] + words, standardInput: { input }, for: server)
+            return await answer(call.tool, call.arguments)
+        } catch { return "Error: \(error.localizedDescription)" }
+    }
+
+    private func run(_ words: String...) async -> String { await run(words) }
+
+    // spectra-scenario: cli-mode / Option or word cannot be used / value of another type
+    @Test func aValueOfAnotherTypeNamesItsOption() async {
+        for value in ["abc", "0.0", "", "[1]"] {
+            #expect(await run("list_notes", "--limit", value) == "Error: limit is not a whole number. Nothing was done.")
+        }
+        for value in ["TRUE", "yes", "1"] {
+            #expect(await run("list_notes", "--pinned", value) == "Error: pinned is not true or false. Nothing was done.")
+        }
+    }
+
+    // spectra-scenario: cli-mode / Option or word cannot be used / title without quotation marks
+    @Test func aWordThatBelongsToNoOptionIsRefused() async {
+        let rest = "A value with a space needs quotation marks. Nothing was done."
+        let message = "Error: \"note\" belongs to no option, after --title \"My\". \(rest)"
+        #expect(await run("create_note", "--title", "My", "note") == message)
+        #expect(await run("create_note", "--title", "My", "note", "--body_text", "x") == message)
+        #expect(await run("create_note", "note", "--title", "My") == "Error: \"note\" belongs to no option. \(rest)")
+        // The option without a value is the mistake here, so the error has to name it.
+        #expect(await run("list_notes", "--pinned", "--limit", "5")
+            == "Error: \"5\" belongs to no option, after --pinned \"--limit\". \(rest)")
+        #expect(notes.writes.isEmpty)
+    }
+
+    // spectra-scenario: cli-mode / Option or word cannot be used / name that the tool does not have
+    @Test func anArgumentThatTheToolDoesNotHaveIsRefused() async {
+        #expect(await run("list_notes_quick", "--range", "today", "--limt", "5")
+            == "Error: list_notes_quick has no argument \"limt\". It takes include_body, limit, range. Nothing was done.")
+        #expect(await run("undo", "--id", "NOTE-3") == "Error: undo has no argument \"id\". It takes none. Nothing was done.")
+        #expect(await run("no_such_tool", "--id", "NOTE-3") == "Error: Unknown tool: no_such_tool")
+        let json = #"{"tool": "list_notes_quick", "arguments": {"range": "today", "limt": 5}}"#
+        #expect(await run([], input: json) == "Error: list_notes_quick has no argument \"limt\". It takes include_body, limit, range. Nothing was done.")
+    }
+
+    // spectra-scenario: cli-mode / Option or word cannot be used / options next to JSON input
+    @Test func optionsWithoutAToolAreNotIgnoredNextToJSON() async {
+        let json = #"{"tool": "list_notes", "arguments": {}}"#
+        #expect(await run([], input: json).contains("Groceries"))
+        #expect(await run(["--limit", "0"], input: json).hasPrefix("Error: Missing tool name."))
+        #expect(await run([], input: " \n").hasPrefix("Error: Missing tool name."))
+        #expect(await run([]).hasPrefix("Error: Missing tool name."))
+        for words in [["--limit", "0", "--cli"], ["--limit", "0", "--cli", "list_notes"]] {
+            let error = #expect(throws: CLIRunner.CLIError.self) {
+                _ = try CLIRunner.readCall(["CheAppleNotesMCP"] + words, standardInput: { json }, for: server)
+            }
+            #expect(error?.errorDescription == "\"--limit\" is in front of --cli. Options belong after the name of the tool. Nothing was done.")
+        }
+    }
+
+    // spectra-scenario: cli-mode / Option or word cannot be used / option that is given twice
+    @Test func anOptionThatIsGivenTwiceIsRefused() async {
+        #expect(await run("create_note", "--title", "A", "--title", "B") == "Error: --title is given more than once. Nothing was done.")
+        #expect(notes.writes.isEmpty)
+    }
+
+    // spectra-scenario: cli-mode / Option or word cannot be used / other field next to the tool
+    @Test func anotherFieldNextToTheToolIsRefused() async throws {
+        #expect(await run([], input: #"{"tool": "list_notes", "args": {"limit": 0}}"#)
+            == "Error: JSON input has only the fields \"tool\" and \"arguments\", and not \"args\". Nothing was done.")
+        let all = try await options("list_notes")
+        #expect(await run([], input: #"{"tool": "list_notes", "args": null}"#) == all)
+    }
+
+    // spectra-scenario: cli-mode / Option or word cannot be used / field that an entry of notes does not have
+    @Test func aFieldThatAnEntryDoesNotHaveIsRefused() async {
+        let entries = #"[{"title": "A"}, {"title": "B", "body": "text"}]"#
+        let message = "Error: notes[1] has no argument \"body\". It takes account, body_html, body_text, folder, title. Nothing was done."
+        #expect(await run("create_notes_batch", "--notes", entries) == message)
+        #expect(await run([], input: "{\"tool\": \"create_notes_batch\", \"arguments\": {\"notes\": \(entries)}}") == message)
+        #expect(notes.writes.isEmpty)
+    }
+
+    // spectra-scenario: cli-mode / Option or word cannot be used / unknown name with null
+    @Test func aNameThatIsNotGivenStopsNothing() async throws {
+        let all = try await options("list_notes")
+        #expect(await run([], input: #"{"tool": "list_notes", "arguments": {"limt": null}}"#) == all)
+    }
+
+    // spectra-scenario: mcp-arguments / Argument is not in the list of the schema / other text for each of them
+    @Test func aValueThatIsNotInTheListOfTheSchemaIsRefused() async {
+        let calls: [(String, [String: Value], String)] = [
+            ("search_notes", ["keyword": "Groceries", "match_mode": "ALL"], "match_mode is not one of any, all"),
+            ("search_notes", ["keyword": "Groceries", "match_mode": ""], "match_mode is not one of any, all"),
+            ("list_notes", ["sort": "ascending"], "sort is not one of asc, desc"),
+            ("list_notes", ["sort": true], "sort is not one of asc, desc"),
+            ("list_notes_quick", ["range": "yesterday"], "range is not one of recent, today, this_week, pinned"),
+        ]
+        for (tool, arguments, message) in calls {
+            #expect(await answer(tool, arguments) == "Error: \(message). Nothing was done.")
+        }
+        #expect(await run("search_notes", "--keyword", "Groceries", "--match_mode", "al")
+            == "Error: match_mode is not one of any, all. Nothing was done.")
+    }
+
+    // spectra-scenario: mcp-arguments / Argument is not in the list of the schema / values of the list and null
+    @Test func aValueOfTheListIsTaken() async {
+        for (tool, arguments) in [
+            ("search_notes", ["keyword": "Groceries", "match_mode": "any"]), ("search_notes", ["keyword": "Groceries", "match_mode": "all"]),
+            ("search_notes", ["keyword": "Groceries", "match_mode": .null]),
+            ("list_notes", ["sort": "asc"]), ("list_notes", ["sort": "desc"]), ("list_notes", ["sort": .null]),
+        ] as [(String, [String: Value])] {
+            #expect(await answer(tool, arguments).contains("Groceries"))
+        }
+        for range in ["recent", "today", "this_week", "pinned"] {
+            #expect(await !answer("list_notes_quick", ["range": .string(range)]).hasPrefix("Error"))
+        }
+    }
+
+    // spectra-scenario: mcp-arguments / Keyword is a list or an object / object among the keywords
+    @Test func aKeywordThatIsNotTextIsRefused() async throws {
+        for entry in [#"{"a": "Groceries"}"#, #"["Groceries"]"#] {
+            let keywords = "[\"Groceries\", \(entry)]"
+            let message = "Error: keywords[1] is not text. Nothing was done."
+            #expect(await run("search_notes", "--keywords", keywords) == message)
+            #expect(await run([], input: "{\"tool\": \"search_notes\", \"arguments\": {\"keywords\": \(keywords)}}") == message)
+            // The library decodes the arguments of an MCP call like this.
+            let value = try JSONDecoder().decode(Value.self, from: Data(keywords.utf8))
+            #expect(await answer("search_notes", ["keywords": value]) == message)
+        }
+        #expect(await run("search_notes", "--keywords", "[7, true]") == "[\n\n]")
+    }
+
+    // spectra-scenario: cli-mode / JSON arguments are not an object / list, text, number and switch
+    @Test(arguments: [#"[{"folder": "Inbx"}]"#, "[]", #""folder""#, "7", "true"])
+    func argumentsThatAreNotAnObjectAreRefused(arguments: String) async {
+        #expect(await run([], input: "{\"tool\": \"list_notes\", \"arguments\": \(arguments)}")
+            == "Error: \"arguments\" has to be an object. Nothing was done.")
+    }
+
+    // spectra-scenario: cli-mode / JSON arguments are not an object / null and nothing
+    @Test(arguments: [#"{"tool": "list_notes"}"#, #"{"tool": "list_notes", "arguments": null}"#, #"{"tool": "list_notes", "arguments": {}}"#])
+    func noArgumentsAreNoArguments(input: String) async throws {
+        #expect(await run([], input: input) == (try await options("list_notes")))
+    }
 }
+

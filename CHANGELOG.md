@@ -9,10 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- An argument that has to be a number, a switch or a list and has another type is an error that names the argument, and nothing is done. It counted as not given, so `list_notes` with `"limit": "1"` answered with every note. This holds for `limit`, `pinned`, `locked`, `shared`, `include_body`, `keywords`, `notes` and `ids`, over MCP and with `--cli`, where for example `--limit abc` and `--pinned 1` are refused now. A client that sends a number as text has to send it as a number. (#72)
+- An argument that has to be a number, a switch or a list and has another type is an error that names the argument, and nothing is done. `limit`, `pinned`, `locked`, `shared`, `include_body` and `keywords` counted as not given then, so `list_notes` with `"limit": "1"` answered with every note. `notes` and `ids` were refused before; only the text of the error is new. This holds over MCP and with `--cli`, where for example `--limit abc` and `--pinned 1` are refused now. A client that sends a number as text has to send it as a number. (#72, #49)
+- With `--cli`, input that the tool cannot use is an error, and nothing is done. A word that belongs to no option was skipped: `create_note --title My note` made a note with the title `My`. So was a name that the tool does not have, for example `--limt 5`, as an option and in the JSON on the standard input, and options without the name of a tool next to such JSON. The same holds for a word in front of `--cli`, an option that is given twice, a field that an entry of `notes` does not have, and a field next to `tool` and `arguments` in the JSON. (#49)
+- `match_mode`, `sort` and `range` with a value that is not one of their choices are errors that name the choices, over MCP and with `--cli`. `match_mode` `ALL` searched as `any`, and `sort` `ascending` sorted as `desc`. Only the text of the error is new for `range`. (#49)
+- `search_notes` refuses a list or an object among its `keywords`. It searched for the other ones only. (#49)
+- With `--cli`, JSON on the standard input whose `arguments` is not an object is an error. The tool ran as if it was called without arguments. (#74)
 
 ### Fixed
 
+- With `--cli <tool>`, the value of an option reaches the tool also when it is `-v`, `--version`, `-h`, `--help` or `--setup`. `create_note --title -v` printed the version and made no note. In any other place the program still takes these five for itself. (#50)
 - When Notes answers too late (`-1712`), or fails in another way, while `delete_note` looks where the note is, the error now says that nothing was deleted and that another `delete_note` could delete the note permanently. It had only the number. (#80)
 - When `undo` does not make a note again because of a later delete of it, the `reason` now says that the note may be in the folder from which the later delete took it. It said "its folder", which was the wrong one when the note was moved between the two deletes. (#82)
 
