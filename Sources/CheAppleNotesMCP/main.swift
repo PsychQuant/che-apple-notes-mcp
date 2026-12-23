@@ -1,17 +1,19 @@
 import Foundation
 import MCP
 
-if CommandLine.arguments.contains("--version") || CommandLine.arguments.contains("-v") {
+let mode = LaunchMode(Array(CommandLine.arguments.dropFirst()))
+
+if mode == .version {
     print(AppVersion.versionString)
     exit(0)
 }
 
-if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-h") {
+if mode == .help {
     print(AppVersion.helpMessage)
     exit(0)
 }
 
-if CommandLine.arguments.contains("--setup") {
+if mode == .setup {
     if ProcessInfo.processInfo.environment["TERM"] == nil || getppid() == 1 {
         print("WARNING: --setup appears to be running in a non-interactive session.")
         print("Permission dialogs cannot appear here. Run this command from Terminal.app instead.\n")
@@ -49,7 +51,7 @@ if CommandLine.arguments.contains("--setup") {
     exit(0)
 }
 
-if CommandLine.arguments.contains("--cli") {
+if mode == .cli {
     let server = try await CheAppleNotesMCPServer(keepsUndoHistory: false)
     await CLIRunner.run(server: server, args: CommandLine.arguments)
     exit(0)
