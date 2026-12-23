@@ -133,7 +133,7 @@ Useful for launchd jobs, shell scripts, CI pipelines, and agents that prefer sub
 | `list_notes_quick` | Preset ranges: `recent`, `today`, `this_week`, `pinned` |
 | `get_note` | Fetch a single note with full body (text + HTML) and metadata |
 | `create_note` | Create a note (body_text XOR body_html), optional folder + account |
-| `update_note` | Update title and/or body by id |
+| `update_note` | Update title and/or body by id; with a body alone the note keeps its title |
 | `delete_note` | Delete by id |
 | `move_note` | Move a note to a different folder |
 </details>
@@ -194,7 +194,7 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | Write | What `undo` does |
 |-------|------------------|
 | `delete_note` | Moves the same note from Recently Deleted back to its folder, attachments included. If the note is no longer there, it makes a new note with the old title and body; `restored_as` is the new id. The new note has no attachments, and its creation date is the time of the undo. |
-| `update_note` | Writes back the old title and body, whichever the update changed, also over an edit that was made after the update. Replacing a body removes the attachments of the note, and undo does not bring them back. `undo_limit` says so with every replaced body, whether or not the note had attachments. |
+| `update_note` | Writes back the old title and body, whichever the update changed, also over an edit that was made after the update. After an update that gave a body it writes the title back too, because Notes takes the title from a new body. Replacing a body removes the attachments of the note, and undo does not bring them back. `undo_limit` says so with every replaced body, whether or not the note had attachments. |
 | `move_note` | Moves the note back to its old folder, found by id. |
 | `create_note` | Moves the created note to Recently Deleted. A note that is already there stays there. When Notes does not tell the folder of the note, `undo` returns an error and can be called again. |
 | `create_notes_batch` | One note for each `undo`, the last one first, also when the batch stopped at an error. The history keeps the last 50 changes. |
@@ -263,6 +263,7 @@ Available account names typically include `iCloud`, `On My Mac`, plus any config
 ## Known Limits
 
 - **Locked notes**: metadata only; body is AES-encrypted and cannot be decoded programmatically.
+- **Notes without a title of their own**: a note that was made empty in Notes has a placeholder title, and `update_note` with a body alone keeps it. An empty `title` leaves the note without a title.
 - **Pin/unpin writes**: AppleScript doesn't expose the `pinned` attribute for writes (read OK).
 - **Attachments**: read-only metadata; no upload/replace.
 - **Body HTML from SQLite**: an approximation (longest-UTF-8-string scan) without formatting, lists or images. With Full Disk Access, `get_note` answers from SQLite as soon as the note is in the store, also for an id from `create_note`, so writing its `body_html` back with `update_note` removes the formatting.

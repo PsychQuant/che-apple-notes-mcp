@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `--cli`, a JSON null counts as not given, as in an MCP call. It counted as an empty text: `update_note` with `body_text: null` emptied the note, `list_notes` with `account: null` found nothing, a null in the `keywords` of `search_notes` found every note, and `create_note` refused a `body_html` next to a `body_text` that was null. (#23)
 - With `--cli`, an option that takes text keeps it as typed. `--folder 007` looked for a folder `7`, `--title 1.50` made the title `1.5`, and the filter `--folder "[2024]"` was dropped. (#23)
 - `move_notes_batch` and `delete_notes_batch` refuse an entry of `ids` that is not text, for example a null, before any note is changed. An MCP call left out a null, a list or an object without a word. (#23)
+- `update_note` with a title and a body gives the note that title. Notes takes the title from the first line of a new body, and that replaced the given one. With a body alone, the note keeps the title it had, which was lost in the same way; to change the title too, give `title`. An empty `title` leaves the note without a title. `redo` of an update does the same. (#13)
 
 ## [0.3.0] - 2026-12-23
 

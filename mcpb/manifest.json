@@ -36,7 +36,7 @@
     { "name": "list_notes_quick", "description": "Preset ranges: recent, today, this_week, pinned" },
     { "name": "get_note", "description": "Fetch a single note with full body (text + HTML) and metadata" },
     { "name": "create_note", "description": "Create a note; body_text XOR body_html; optional folder + account" },
-    { "name": "update_note", "description": "Update a note's title and/or body by id" },
+    { "name": "update_note", "description": "Update a note's title and/or body by id; with a body alone the note keeps its title" },
     { "name": "delete_note", "description": "Delete a note by id" },
     { "name": "move_note", "description": "Move a note to a different folder" },
     { "name": "search_notes", "description": "SQL LIKE keyword search over title + snippet; any or all match mode" },
