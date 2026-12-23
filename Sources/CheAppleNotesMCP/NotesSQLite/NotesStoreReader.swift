@@ -12,14 +12,15 @@ final class NotesStoreReader {
     /// its end, because `sqlite3_errmsg` tells the error of the last call on
     /// `db`, whichever thread made it. It must not call another function that
     /// takes the lock.
-    let lock = NSLock()
+    private let lock: NSLock
     private let path: String
     private var entityIDs: [String: Int32] = [:]
     /// nil when the database does not say; ids then fall back to the note UUID.
     private(set) var storeUUID: String?
 
-    init(at url: URL = Capabilities.noteStoreURL) throws {
+    init(at url: URL = Capabilities.noteStoreURL, lock: NSLock = NSLock()) throws {
         self.path = url.path
+        self.lock = lock
 
         let uri = "file:\(url.path)?mode=ro&cache=shared"
         let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX

@@ -148,6 +148,32 @@ import Testing
         #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 1)
     }
 
+    // spectra-scenario: note-undo / Redo meets an error / redo that Notes did not get
+    @Test(arguments: writes.prefix(4), [
+        .executionFailed(number: -1728, message: "No."), .executionFailed(number: -1743, message: "No."),
+        .executionFailed(number: -600, message: "No."), .notCompiled("No."),
+    ] as [NotesController.ControllerError])
+    func `A redo to nothing, or one that Notes did not get, leaves no step`(
+        write: (tool: String, arguments: [String: Value]), error: NotesController.ControllerError
+    ) async throws {
+        let server = await makeServer()
+        let older = try #require(try await call(server, "create_note", ["title": "Older"])["id"] as? String)
+        _ = try await call(server, write.tool, write.arguments)
+        _ = try await call(server, "undo")
+        let before = notes.notes
+
+        notes.writeError = error
+        let text = try await failure(server, "redo")
+        notes.writeError = nil
+        #expect(!text.contains("may have been"))
+        #expect(notes.notes == before)
+        let history = try await call(server, "undo_history")
+        #expect(history["undo_depth"] as? Int == 1)
+        #expect(history["redo_depth"] as? Int == 0)
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(notes.notes[older]?.folderID == FakeNotes.trashID)
+    }
+
     // spectra-scenario: note-undo / Write ends in an error / failed write to a locked note
     @Test(arguments: [
         ("update_note", ["id": note, "title": "New"]),

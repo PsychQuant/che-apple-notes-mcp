@@ -335,7 +335,7 @@ final class CheAppleNotesMCPServer {
             // Undo/redo
             Tool(
                 name: "undo",
-                description: "Undo the most recent create_note, update_note, delete_note or move_note of this server process. create_notes_batch counts as one create for each note, so undo reverts one of its notes at a time. Undo of update_note writes the old title and body over any later edit of them. undone is false, with a reason, when Notes cannot restore the old state, and for a change that Notes answered with an error, because it is not known whether that change was made.",
+                description: "Undo the most recent create_note, update_note, delete_note or move_note of this server process. create_notes_batch counts as one create for each note, so undo reverts one of its notes at a time. Undo of update_note writes the old title and body over any later edit of them. undone is false, with a reason, when Notes cannot restore the old state, and for a change that Notes did not confirm, because it is not known whether that change was made.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])
@@ -827,7 +827,7 @@ final class CheAppleNotesMCPServer {
         }
     }
 
-    /// Ask Notes for one change. When it answers with an error, the change may
+    /// Ask Notes for one change. When it does not confirm it, the change may
     /// have been made: the history then keeps a step for it, so that undo does
     /// not pass over it to an older change, and the error says so.
     /// - Parameter old: the note before the change; nil when the change cannot lose its content.
