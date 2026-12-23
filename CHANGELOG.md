@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A list or an object for an argument that has to be text is an error that names the argument, and nothing is done. It counted as not given: `create_note` made a note without its body and reported success, `update_note` changed only the title, and `create_notes_batch` made notes that were `Untitled`, empty or in the default folder. This holds for every tool, over MCP and with JSON on the standard input of `--cli`. (#54)
+
 ## [0.4.0] - 2026-12-23
 
 Corrections in the read tools, `update_note`, `undo` and `redo`, and `list_folders` works on macOS 27.4 again. Some calls behave differently: read "Changed" first. This version adds no tools.
