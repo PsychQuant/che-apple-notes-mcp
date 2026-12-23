@@ -9,25 +9,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `list_folders`, and `list_notes` with `folder`, work on macOS 27.4. They failed with `no such column: f.ZISHIDDENNOTECONTAINER`, because the Notes store no longer has that column. Without it, `is_hidden` is `false` for every folder. (#12)
+- A list or an object for an argument that has to be text is an error that names the argument, and nothing is done. It counted as not given: `create_note` made a note without its body and reported success, `update_note` changed only the title, and `create_notes_batch` made notes that were `Untitled`, empty or in the default folder. This holds for every tool, over MCP and with JSON on the standard input of `--cli`. (#54)
+
+## [0.4.0] - 2026-12-23
+
+Corrections in the read tools, `update_note`, `undo` and `redo`, and `list_folders` works on macOS 27.4 again. Some calls behave differently: read "Changed" first. This version adds no tools.
+
+### Changed
+
+- `update_note` with a body alone keeps the title of the note. Before, Notes took the first line of the new body as the title. A call that counted on that has to give `title` now. With a title and a body, the note gets the given title, which the first line of the body replaced before. An empty `title` leaves the note without a title. `redo` of an update does the same. (#13)
 - `list_notes` with a `folder` that does not exist is an error that names the folder. It answered with the notes of every folder. (#31)
 - `list_folders` leaves out deleted folders, and `list_notes` with `folder` does not look at them. The Notes store keeps the rows of deleted folders, so the list had folders that Notes does not show, and for a name that a deleted folder also has, the answer could be an empty list. (#30)
 - A read of the Notes store that fails is an error with the message of SQLite. It counted as the end of the rows, so with a store that was locked or damaged the read tools answered with an empty or shorter list, a note without its body, or `isShared: false`. `get_note` does not ask Notes instead when such a read fails. The tools that change notes said that the note does not exist; now they stop with the error before anything is changed, also in a batch. (#33)
-- `list_folders` is right in the first call after the column for hidden folders was added or removed while the server was running. (#33)
-- An empty list from Notes no longer stops the server. Without Full Disk Access, `list_notes` for a folder without notes ended the process, and the undo history was lost with it. (#15)
-- Calls that read the Notes store at the same time no longer stop the server. They used one SQLite connection without taking turns, so two overlapping calls of `get_note` could end the process, and the undo history was lost with it. Now one call reads after the other, and a read that fails keeps its own error. (#19)
+- An MCP call with a text that has the form of a data URL, such as `data:text/plain,hello` or `data: 5, 6`, is an error that names the argument, and nothing is done. The MCP library decodes such a text as data, and the tools took it as not given: `create_note` made a note without the body and reported success, `update_note` left the old body, and `list_notes` lost the filter. (#48)
+- `move_notes_batch` and `delete_notes_batch` refuse an entry of `ids` that is not text, for example a null, before any note is changed. An MCP call left out a null, a list or an object without a word. (#23)
 - With `--cli`, a JSON null counts as not given, as in an MCP call. It counted as an empty text: `update_note` with `body_text: null` emptied the note, `list_notes` with `account: null` found nothing, a null in the `keywords` of `search_notes` found every note, and `create_note` refused a `body_html` next to a `body_text` that was null. (#23)
 - With `--cli`, an option that takes text keeps it as typed. `--folder 007` looked for a folder `7`, `--title 1.50` made the title `1.5`, and the filter `--folder "[2024]"` was dropped. (#23)
-- `move_notes_batch` and `delete_notes_batch` refuse an entry of `ids` that is not text, for example a null, before any note is changed. An MCP call left out a null, a list or an object without a word. (#23)
-- `update_note` with a title and a body gives the note that title. Notes takes the title from the first line of a new body, and that replaced the given one. With a body alone, the note keeps the title it had, which was lost in the same way; to change the title too, give `title`. An empty `title` leaves the note without a title. `redo` of an update does the same. (#13)
-- An MCP call with a text that has the form of a data URL, such as `data:text/plain,hello` or `data: 5, 6`, is an error that names the argument, and nothing is done. The MCP library decodes such a text as data, and the tools took it as not given: `create_note` made a note without the body and reported success, `update_note` left the old body, and `list_notes` lost the filter. (#48)
 - `undo` no longer passes over a change that Notes answered with an error, for example too late, although it may have made it. The history had no step for such a change, so `undo` reverted an older one that had nothing to do with it. Now it stops there, changes nothing and says that the outcome is not known; another `undo` reaches the older change. The error of the call says that the change may have been made and has the old title and body, also with `--cli`, which therefore reads a note before it changes it. The same holds for `redo`. (#16)
 - When Notes says that a note does not exist after `update_note` wrote its body, or after `create_note` or `create_notes_batch` made it, the call no longer looks as if nothing had been changed. It ends like the other changes whose outcome is not known. An `undo` that wrote the old body and then stopped in this way returns the error and can be called again. Before, it answered that the note no longer exists, and could not be. (#52)
 - `undo` after `redo` restores the note as it was just before the `redo`. It wrote back the title, the body or the folder from before the first change, so a change that was made in Notes between `undo` and `redo` was lost, and both calls reported success. `redo` now reads the note first, and changes nothing when Notes does not tell what `undo` would need: the answer is `redone: false` with a `reason`, or an error. (#17)
+
+### Fixed
+
+- `list_folders`, and `list_notes` with `folder`, work on macOS 27.4. They failed with `no such column: f.ZISHIDDENNOTECONTAINER`, because the Notes store no longer has that column. Without it, `is_hidden` is `false` for every folder. (#12)
+- `list_folders` is right in the first call after the column for hidden folders was added or removed while the server was running. (#33)
+- An empty list from Notes no longer stops the server. Without Full Disk Access, `list_notes` for a folder without notes ended the process, and the undo history was lost with it. (#15)
+- Calls that read the Notes store at the same time no longer stop the server. They used one SQLite connection without taking turns, so two overlapping calls of `get_note` could end the process, and the undo history was lost with it. Now one call reads after the other, and a read that fails keeps its own error. (#19)
 - When `undo` of a delete made the note again, because it was gone from Recently Deleted, `redo` and the other steps of the history go on with the new note. They named the old one: `redo` ended in an error, and `undo` of an older change answered that the note no longer exists. (#14)
 - `undo` of a delete no longer makes the note twice. When the note was gone from Recently Deleted and Notes answered with an error after it made the note again, only a timeout counted as "it may have been made"; after another error the step stayed, and the next `undo` made a second note. Now every such error ends in `undone: false` with the old title and body. When Notes does not find a note under its old id just after `undo` moved it back, that is no longer an error either: `undo` answered that the note no longer exists, or made it again. (#59)
 - `undo` of a create, `redo` of a delete and `delete_notes_batch` no longer lose a note that goes to Recently Deleted, by hand in Notes or by sync, just after they looked where it is. They asked for the folder with one script and deleted with another one, and Notes removes a note for good when it is deleted while it is in Recently Deleted. Now one script looks and deletes. (#24)
-- A list or an object for an argument that has to be text is an error that names the argument, and nothing is done. It counted as not given: `create_note` made a note without its body and reported success, `update_note` changed only the title, and `create_notes_batch` made notes that were `Untitled`, empty or in the default folder. This holds for every tool, over MCP and with JSON on the standard input of `--cli`. (#54)
+
+### Known issues
+
+- `create_note` and `update_note` drop a text argument that is an array or an object and report success: a note without the body, or the old body. With `--cli`, a text such as `[1, 2]` counts as an array. (#54)
+- `delete_note` can remove a note permanently when it goes to Recently Deleted just after the tool read it, and the answer still says that `undo` is available. Seen with a test double, not in Notes. (#69)
+- `undo` can make a deleted note a second time when the history has two deletes of the same note. Seen with a test double, not in Notes. (#66)
+- After `move_note` took a note out of Recently Deleted, `undo` asks Notes to move it back there. Whether Notes does that was not tried; if it refuses, `undo` cannot reach the older steps. (#62)
+- `list_notes` drops a date filter that it cannot read, also a date without a time such as `2030-01-01`, and answers with the notes of every date. Give a full ISO 8601 date with a time and a time zone. (#34)
+- `list_notes` with the name of several folders looks at the first one only; `folder_id` names one folder. (#38) It drops a `folder` that is an array or an object. (#35)
+- With Full Disk Access, `list_folders` and `list_notes` do not have the folders of accounts that Notes shows but that are not in its database. (#37)
+- The folder tools do not accept the id that `list_folders` returns with Full Disk Access. (#22)
+- Without Full Disk Access, some reads ignore filters or return fewer fields (#11), and a note or folder with a tab in its name is left out of the lists (#44).
+- When the server cannot open the Notes database at its start, for whatever reason, it works as if it had no Full Disk Access until it is restarted. (#40)
+- With `--cli`, a value that cannot be used, such as `--limit abc`, is ignored (#49), and an option whose value is `-v`, `--version`, `-h`, `--help` or `--setup` is taken for that program option (#50).
+- With 0.1.0, writes to older notes that iCloud had synced from another device were reported to fail with `Can't get note id`. This was not checked again. (#7)
+- The full list is in the [open issues](https://github.com/PsychQuant/che-apple-notes-mcp/issues).
 
 ## [0.3.0] - 2026-12-23
 
