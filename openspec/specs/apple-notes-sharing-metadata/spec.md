@@ -155,3 +155,22 @@ When the permission to read the store is missing, `get_share_metadata` SHALL ret
 
 - **WHEN** `get_share_metadata` is invoked and the permission to read the store is missing
 - **THEN** the tool SHALL return an error containing the string `requires Full Disk Access`
+
+<!-- @trace
+source: apple-notes-sharing-scope
+updated: 2026-04-22
+code:
+  - Sources/CheAppleNotesMCP/NotesSQLite/NotesStoreReader.swift
+  - Sources/CheAppleNotesMCP/Sharing/ShareMetadata.swift
+  - Tests/CheAppleNotesMCPE2ETests/ShareMetadataE2ETests.swift
+  - Tests/CheAppleNotesMCPTests/NotesStoreReaderTests.swift
+  - Tests/CheAppleNotesMCPTests/ShareMetadataTests.swift
+  - Sources/CheAppleNotesMCP/AppleScript/NotesController.swift
+  - Sources/CheAppleNotesMCP/AppleScript/NoteScriptBuilder.swift
+  - Sources/CheAppleNotesMCP/Server.swift
+  - Tests/CheAppleNotesMCPTests/NoteScriptBuilderTests.swift
+  - Sources/CheAppleNotesMCP/NotesSQLite/SQLQueries.swift
+  - Tests/CheAppleNotesMCPTests/ServerHandlerTests.swift
+  - Tests/CheAppleNotesMCPE2ETests/FolderToolsE2ETests.swift
+  - Tests/CheAppleNotesMCPTests/SQLQueriesTests.swift
+-->
