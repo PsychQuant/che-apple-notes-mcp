@@ -57,6 +57,23 @@ import Testing
         #expect(notes.notes[TestStore.noteID]?.folderID == FakeNotes.trashID)
     }
 
+    // spectra-scenario: note-undo / Note goes to Recently Deleted meanwhile / delete_note
+    @Test func `delete_note does not lose a note that is deleted meanwhile`() async throws {
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await call(server, "create_note", ["title": "Older"])
+        let writes = notes.writes
+        moveToRecentlyDeletedAfterARead(TestStore.noteID)
+
+        let answer = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])
+        #expect(notes.notes[TestStore.noteID]?.folderID == FakeNotes.trashID)
+        #expect(answer["deleted"] as? Bool == false)
+        #expect((answer["reason"] as? String)?.contains("Recently Deleted") == true)
+        #expect(answer["undo_available"] as? Bool == false)
+        #expect((answer["undo_unavailable_reason"] as? String)?.isEmpty == false)
+        #expect(notes.writes == writes)
+        #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 1)
+    }
+
     // spectra-scenario: note-undo / Look does not allow the delete / failed look before the delete of undo and redo
     @Test(arguments: [
         ("undo", FakeNotes.timedOut, "-1712", 1),
@@ -98,6 +115,31 @@ import Testing
         let history = try await call(server, "undo_history")
         #expect(history["undo_depth"] as? Int == depth)
         #expect(history["redo_depth"] as? Int == 0)
+    }
+
+    // spectra-scenario: note-undo / Look does not allow the delete / failed look before the delete of delete_note
+    @Test(arguments: [
+        (nil, "another delete_note could delete it permanently"), (FakeNotes.timedOut, "-1712"), (FakeNotes.noSuchObject, "-1728"),
+    ] as [(NotesController.ControllerError?, String)])
+    func `delete_note does not say that a note may be deleted when the look failed`(
+        error: NotesController.ControllerError?, answer: String
+    ) async throws {
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        notes.afterRead = { [notes] in
+            notes.readError = error
+            notes.hidesFolder = error == nil
+        }
+        let stored = notes.notes
+
+        let thrown = await #expect(throws: (any Error).self) {
+            _ = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])
+        }
+        let text = try #require(thrown).localizedDescription
+        #expect(text.contains(answer))
+        #expect(!text.contains("all the same"))
+        #expect(notes.notes == stored)
+        #expect(notes.writes.isEmpty)
+        #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 0)
     }
 
     // spectra-scenario: note-undo / Look does not allow the delete / folder that is not told to a batch
