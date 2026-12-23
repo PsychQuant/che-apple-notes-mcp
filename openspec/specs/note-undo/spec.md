@@ -91,7 +91,7 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 ---
 ### Requirement: Undo SHALL restore what the write changed
 
-After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. The title counts as a part of a body that was replaced, because Notes takes the title from a new body: `undo` of an update that gave a body SHALL restore the title too, also when the call gave no title, and also over a title that was given to the note after the update. `update_note` SHALL change only the parts that the call gives as text; null in an MCP call counts as not given. A call that gives neither a title nor a body SHALL be rejected, with nothing written and nothing recorded. After `create_note`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. `create_notes_batch` SHALL count as one create for each note, so that `undo` reverts one of its notes at a time. When Notes does not tell the folder of the created note, `undo` SHALL delete nothing, return an error and keep the operation; older operations wait behind it until Notes tells the folder. A `redo` SHALL put its operation back in the undo history only when it worked. `redo` of an `update_note`, a `delete_note` or a `move_note` is a write of its own: the operation SHALL then hold what the note was like just before the `redo`, so that `undo` restores a change that was made in between, and the later steps of the redo history SHALL stay. `redo` SHALL therefore read the note first and SHALL do the write only when it got what `undo` needs. When the read ends in an error, `redo` SHALL return that error. When Notes does not tell the folder of a note to delete or to move, or the body of a locked note whose body the `redo` would replace, `redo` SHALL answer `redone: false` with the reason in `reason`. In both cases nothing SHALL be changed in Notes, and no step SHALL be added to the undo history. When its write ended in an error, the requirement on a write whose outcome is not known SHALL say whether the undo history gets a step. When a `redo` ends in an error or is refused, the redo history SHALL be emptied, because its later steps build on the one that did not happen. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
+After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. Every step of the undo history and of the redo history that is about the note, the undone delete included, SHALL then be about the new note, also when the step names the old id in another letter case, and also when it only says why it cannot be undone. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. The title counts as a part of a body that was replaced, because Notes takes the title from a new body: `undo` of an update that gave a body SHALL restore the title too, also when the call gave no title, and also over a title that was given to the note after the update. `update_note` SHALL change only the parts that the call gives as text; null in an MCP call counts as not given. A call that gives neither a title nor a body SHALL be rejected, with nothing written and nothing recorded. After `create_note`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. `create_notes_batch` SHALL count as one create for each note, so that `undo` reverts one of its notes at a time. When Notes does not tell the folder of the created note, `undo` SHALL delete nothing, return an error and keep the operation; older operations wait behind it until Notes tells the folder. A `redo` SHALL put its operation back in the undo history only when it worked. `redo` of an `update_note`, a `delete_note` or a `move_note` is a write of its own: the operation SHALL then hold what the note was like just before the `redo`, so that `undo` restores a change that was made in between, and the later steps of the redo history SHALL stay. `redo` SHALL therefore read the note first and SHALL do the write only when it got what `undo` needs. When the read ends in an error, `redo` SHALL return that error. When Notes does not tell the folder of a note to delete or to move, or the body of a locked note whose body the `redo` would replace, `redo` SHALL answer `redone: false` with the reason in `reason`. In both cases nothing SHALL be changed in Notes, and no step SHALL be added to the undo history. When its write ended in an error, the requirement on a write whose outcome is not known SHALL say whether the undo history gets a step. When a `redo` ends in an error or is refused, the redo history SHALL be emptied, because its later steps build on the one that did not happen. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
 
 #### Scenario: Delete is undone
 
@@ -109,6 +109,53 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 - **GIVEN** the note of the previous example was deleted by `delete_note` and then removed from Recently Deleted
 - **WHEN** `undo` is called
 - **THEN** a note with title `Groceries` and body `<div>Groceries</div><div>milk</div>` exists in `Inbox`, and the answer has `undone: true` and the id of that note in `restored_as`
+
+#### Scenario: Note is made again under a new id
+
+- **WHEN** `undo` of a delete had to make the note again and `undo` or `redo` is called after it
+- **THEN** the call is about the new note
+
+##### Example: delete is redone
+
+- **GIVEN** note PK 3 was deleted by `delete_note`, removed from Recently Deleted, and made again by `undo` as note `N`
+- **WHEN** `redo` and then `undo` are called
+- **THEN** `redo` answers `redone: true` and `deleted note N`, `N` is in Recently Deleted after it, and `undo` moves `N` back with no `restored_as` in its answer
+
+##### Example: older change is undone
+
+- **GIVEN** an `update_note` with a title or with a body, or a `move_note`, of note PK 3, and then twice: `delete_note`, removal from Recently Deleted, and an `undo` that made the note again
+- **WHEN** `undo` is called
+- **THEN** it answers `undone: true`, and the only note has the title, the body and the folder from before the first change
+
+##### Example: created note is made again
+
+- **GIVEN** a note made by `create_note`, deleted by `delete_note`, removed from Recently Deleted, and made again by `undo`
+- **WHEN** `undo` is called
+- **THEN** it answers `undone: true`, and the new note is in Recently Deleted
+
+##### Example: later change is redone
+
+- **GIVEN** a `delete_note` and an `update_note` with the title `New` of the same note, both undone, where the note was removed from Recently Deleted before the second `undo`
+- **WHEN** `redo` is called twice
+- **THEN** both answer `redone: true`, and the new note is in Recently Deleted with the title `New`
+
+##### Example: redo fails
+
+- **GIVEN** an `update_note` with a title, then a `delete_note` whose `undo` made the note again, and a Notes that answers the write of the `redo` with error -1712 and does nothing
+- **WHEN** `undo` is called twice after Notes recovered
+- **THEN** the first one answers `undone: false` and names the new id, the second one restores the title, and there is one note
+
+##### Example: step without an undo
+
+- **GIVEN** an `update_note` before which the note could not be read, an `update_note` that ended in error -1712, and then a `delete_note` whose `undo` made the note again
+- **WHEN** `undo` is called twice
+- **THEN** both answer `undone: false`, and their `operation` names the new id
+
+##### Example: id in another letter case
+
+- **GIVEN** a step about `x-coredata://store-1/icnote/p3` and one about `x-coredata://STORE-1/ICNote/p30`
+- **WHEN** `x-coredata://STORE-1/ICNote/p3` is made again
+- **THEN** the first step is about the new note and the second one is unchanged
 
 #### Scenario: Update is undone
 
