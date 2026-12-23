@@ -52,13 +52,15 @@ enum NoteScriptBuilder {
         """
     }
 
+    /// Looks into the folder and deletes in one script. What Notes does with the
+    /// folders inside a deleted folder is not known, so one of them is enough to
+    /// refuse. When Notes does not tell a count, the script ends there in an error.
     static func deleteFolder(id: String) -> String {
         """
         tell application "Notes"
             set f to folder id \(AppleScriptEscape.quote(id))
-            if (count of notes of f) > 0 then
-                error "Folder is not empty"
-            end if
+            if (count of notes of f) > 0 then error "Folder is not empty: it has notes. Nothing was deleted."
+            if (count of folders of f) > 0 then error "Folder is not empty: it has a folder inside it. Nothing was deleted."
             delete f
             return "deleted"
         end tell
