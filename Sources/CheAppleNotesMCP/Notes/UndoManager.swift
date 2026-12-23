@@ -88,7 +88,7 @@ final class UndoStack {
             guard case .delete(let deleted, let title, let bodyHTML, _) = op, deleted.lowercased() == id.lowercased() else { return op }
             return .notCaptured(
                 description: op.humanDescription,
-                reason: "an undo of a later delete may have made the note again; look in its folder before you make it yourself",
+                reason: "an undo of a later delete may have made the note again, in the folder from which that later delete took it; look there before you make it yourself",
                 old: .init(title: title, bodyHTML: bodyHTML)
             )
         }

@@ -428,6 +428,41 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 0)
     }
 
+    // spectra-scenario: note-undo / Undo meets an error / older delete from another folder
+    @Test func `An older delete names the folder where the note may be`() async throws {
+        let server = await makeServer()
+        try await deleteTwice(server, folder: "Archive")
+        notes.recreateError = NotesController.ControllerError.executionFailed(number: -609, message: "no answer")
+        for _ in 1...2 { #expect(try await call(server, "undo")["undone"] as? Bool == false) }
+
+        let last = try await call(server, "undo")
+        #expect(last["undone"] as? Bool == false)
+        #expect((last["reason"] as? String)?.contains("in the folder from which that later delete took it") == true)
+        #expect(notes.notes.values.map(\.folderID) == [TestStore.archiveID])
+    }
+
+    // spectra-scenario: note-undo / Undo meets an error / older delete and a new id for another note
+    @Test func `An older delete keeps its content when another note gets a new id`() async throws {
+        let server = await makeServer()
+        let id = Value.string(TestStore.noteID)
+        let other = try #require(try await call(server, "create_note", ["title": "Other"])["id"] as? String)
+        _ = try await call(server, "delete_note", ["id": id])
+        _ = try await call(server, "delete_note", ["id": .string(other)])
+        _ = try await call(server, "move_note", ["id": id, "folder": "Inbox"])
+        _ = try await call(server, "delete_note", ["id": id])
+        notes.notes = [:]
+        notes.recreateError = FakeNotes.timedOut
+        for _ in 1...2 { #expect(try await call(server, "undo")["undone"] as? Bool == false) }
+        notes.recreateError = nil
+        #expect(try await call(server, "undo")["restored_as"] != nil)
+
+        let last = try await call(server, "undo")
+        #expect(last["undone"] as? Bool == false)
+        #expect((last["operation"] as? String)?.contains("deleted note \(TestStore.noteID) ") == true)
+        #expect(last["captured_title"] as? String == "Groceries")
+        #expect(last["captured_body_html"] as? String == "<div>Groceries</div><div>milk</div>")
+    }
+
     // spectra-scenario: note-undo / Undo meets an error / older delete after a new note that was not made
     @Test func `An older delete still makes a note again that was not made`() async throws {
         let server = await makeServer()

@@ -717,6 +717,11 @@ final class CheAppleNotesMCPServer {
             throw NotesController.ControllerError.unexpectedResult(
                 "Notes did not say which folder the note is in. Nothing was deleted, because that could be permanent. Look in Notes where the note is: another delete_note could delete it permanently."
             )
+        case .notAsked(.executionFailed(let number, let message)) where number != -1728:
+            throw NotesController.ControllerError.executionFailed(
+                number: number,
+                message: "\(message) Nothing was deleted. Look in Notes where the note is: another delete_note could delete it permanently."
+            )
         case .notAsked(let error): throw error
         }
         return finishWrite(deleteOperation(id: id, before: before), result: ["id": id, "deleted": true])

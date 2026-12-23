@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- When Notes answers too late (`-1712`), or fails in another way, while `delete_note` looks where the note is, the error now says that nothing was deleted and that another `delete_note` could delete the note permanently. It had only the number. (#80)
+- When `undo` does not make a note again because of a later delete of it, the `reason` now says that the note may be in the folder from which the later delete took it. It said "its folder", which was the wrong one when the note was moved between the two deletes. (#82)
+
 ## [0.5.0] - 2026-12-24
 
 Arguments that a tool cannot use are errors now, and `delete_note` no longer loses a note that has just gone to Recently Deleted. Some calls that reported success before are refused: read "Changed" first. This version adds no tools.
