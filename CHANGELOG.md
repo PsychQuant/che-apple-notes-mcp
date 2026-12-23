@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `list_folders`, and `list_notes` with `folder`, work on macOS 27.4. They failed with `no such column: f.ZISHIDDENNOTECONTAINER`, because the Notes store no longer has that column. Without it, `is_hidden` is `false` for every folder. (#12)
+
+## [0.3.0] - 2026-12-23
+
+`undo`, `redo` and the batch tools could lose notes or report success when nothing was done. This version fixes that. It adds no tools.
+
+### Fixed
+
 - `undo` after `delete_note`, `update_note` or `move_note` now restores the note. Before, it could report `undone: true` and change nothing, or lose the body, because the id that `list_notes` returns could not be looked up when the old state was read. (#10)
 - `list_notes`, `get_note` and `search_notes` return the id that Notes.app uses (the store UUID, not the account identifier), so an id from a read tool works in the write tools, and `get_note` finds a note by that id in SQLite. (#10)
 - AppleScript runs on the main thread. From another thread, Notes.app's answer could arrive many seconds late, or not before the timeout. (#10)
@@ -19,9 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `redo` of `delete_note` no longer deletes a note that is already in Recently Deleted, which removed it permanently. It answers `redone: false` with a `reason`, also when Notes does not tell the folder of the note. (#18)
 - `delete_notes_batch` no longer deletes a note that is already in Recently Deleted. A batch that stopped at an error could be called again, and that removed the notes it had deleted before permanently. Such a note stays there, and the answer names it in `already_in_recently_deleted`. (#21)
 - `create_notes_batch`, `move_notes_batch` and `delete_notes_batch` say what was done when they stop at an error: which items were done, which one failed and which were not tried. (#21)
-- `move_note` and `move_notes_batch` no longer read a note after they moved it. When that read failed, a note that was moved was reported as not moved. (#21)
+- `move_note` no longer reads a note after it moved it. When that read failed, a note that was moved was reported as not moved. (#21)
 - Notes that `create_notes_batch` made before it stopped at an error can be undone. They were not in the undo history, so `undo` reverted an older write. (#21)
-- `list_folders`, and `list_notes` with `folder`, work on macOS 27.4. They failed with `no such column: f.ZISHIDDENNOTECONTAINER`, because the Notes store no longer has that column. Without it, `is_hidden` is `false` for every folder. (#12)
 - Long texts can be written: a body of about 4,500 lines or more made AppleScript stop with "Stack overflow". (#10)
 - A quotation mark followed by a combining mark is escaped. It ended the text early, and the rest was read as AppleScript. (#10)
 
@@ -35,6 +42,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `undo` returns `undone: false` with a `reason` when the old state cannot be restored. An error that can pass, such as a timeout or a created note whose folder Notes does not tell, keeps the operation so that `undo` can be tried again. When a note that was updated or deleted is gone, the answer has its old title and body, if they could be read.
 - Note tools also accept the note's `uuid`, and reject folder and account ids and ids with a character outside printable ASCII.
 - `update_note` without a title and a body is an error. It answered `updated: true` and changed nothing.
+- `create_notes_batch`, `move_notes_batch` and `delete_notes_batch` take their items one at a time and stop at the first one that fails. Before, each call was one script for the whole batch. (#21)
+- `delete_notes_batch` is slower, because it looks where each note is before it deletes it. For 50 notes it took 4.1 seconds instead of 1.1 on one Mac, and `move_notes_batch` 1.9 instead of 1.1. `create_notes_batch` took about the same. (#21)
+
+### Distribution
+
+- The binary runs on Apple silicon and on Intel. The binary of 0.2.0 was for Apple silicon only.
+- The released binary is signed with a Developer ID, uses the hardened runtime and is notarized by Apple. Releases up to 0.2.0 were ad-hoc signed. macOS can ask again for access to Notes, and Full Disk Access may have to be granted again, because the signature is a different one.
+
+### Known issues
+
+- On macOS 27, `list_notes` with a `folder` filter fails with `no such column: f.ZISHIDDENNOTECONTAINER`. `list_folders` uses the same query. `list_notes` without the filter works. (#12)
+- Two read calls that overlap can stop the server, and the undo history is lost with it. (#19)
+- `create_notes_batch` with an empty `notes` list stops the server. (#15)
+- With `--cli`, a JSON null counts as an empty text: `update_note` with a null body empties the note, and `--cli` has no undo. (#23)
+- `update_note` with a title and a body: the title becomes the first line of the body. (#13)
+- A write that times out after Notes did it is not in the undo history, so the next `undo` reverts an older write. (#16)
+- `redo` followed by `undo` overwrites an edit that was made in between. (#17)
+- The folder tools do not accept the id that `list_folders` returns with Full Disk Access. (#22)
+- The batch tools leave out entries of `ids` that are not text without saying so. (#27)
+- Without Full Disk Access, some reads ignore filters or return fewer fields. (#11)
+- The full list is in the [open issues](https://github.com/PsychQuant/che-apple-notes-mcp/issues).
 
 ## [0.2.0] - 2026-04-22
 

@@ -2,9 +2,9 @@
   "manifest_version": "0.3",
   "name": "che-apple-notes-mcp",
   "display_name": "macOS Apple Notes",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "SQLite fast read + AppleScript safe write for macOS Notes.app",
-  "long_description": "MCP server providing 18 tools for macOS Apple Notes.app. Dual-track architecture: direct NoteStore.sqlite reads (<10 ms for 1000+ notes) and AppleScript writes that preserve CloudKit sync. Supports folders CRUD, notes CRUD with dual-track body (plaintext or HTML input, both returned on read), keyword search, batch operations, and process-local undo/redo. Falls back to AppleScript for reads when Full Disk Access is not granted. Requires macOS 13 or later.",
+  "long_description": "MCP server providing 21 tools for macOS Apple Notes.app. Dual-track architecture: direct NoteStore.sqlite reads (<10 ms for 1000+ notes) and AppleScript writes that preserve CloudKit sync. Supports folders CRUD, notes CRUD with dual-track body (plaintext or HTML input, both returned on read), keyword search, batch operations, and process-local undo/redo. Falls back to AppleScript for reads when Full Disk Access is not granted. Requires macOS 13 or later.",
   "author": {
     "name": "Che Cheng",
     "url": "https://github.com/kiki830621"
@@ -43,6 +43,9 @@
     { "name": "create_notes_batch", "description": "Create multiple notes" },
     { "name": "move_notes_batch", "description": "Move multiple notes to the same destination folder" },
     { "name": "delete_notes_batch", "description": "Delete multiple notes; those already in Recently Deleted stay there" },
+    { "name": "get_share_metadata", "description": "Read whether a note or folder is shared, with its share URL and invitation counts" },
+    { "name": "prepare_share_note", "description": "Open the native Share sheet of Notes.app for a note; the user completes the invitation" },
+    { "name": "prepare_share_folder", "description": "Open the native Share sheet of Notes.app for a folder; the user completes the invitation" },
     { "name": "undo", "description": "Revert the most recent write operation (process-local stack)" },
     { "name": "redo", "description": "Reapply an undone operation" },
     { "name": "undo_history", "description": "List the in-memory undo history" }

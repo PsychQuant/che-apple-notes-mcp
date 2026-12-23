@@ -1,6 +1,6 @@
 # che-apple-notes-mcp
 
-macOS Apple Notes.app MCP Server — **SQLite fast read + AppleScript safe write**, 24 tools (folders, notes CRUD, search, batch, sharing visibility, undo/redo).
+macOS Apple Notes.app MCP Server — **SQLite fast read + AppleScript safe write**, 21 tools (folders, notes CRUD, search, batch, sharing visibility, undo/redo).
 
 ## Architecture
 
@@ -93,7 +93,7 @@ Optionally, grant **Full Disk Access** to `~/bin/CheAppleNotesMCP` in System Set
 
 ### CLI Mode (No MCP Server)
 
-All 24 tools can be invoked directly from the command line without running the MCP server:
+All 21 tools can be invoked directly from the command line without running the MCP server:
 
 ```bash
 # Flag-based: --key value pairs
@@ -111,7 +111,7 @@ Useful for launchd jobs, shell scripts, CI pipelines, and agents that prefer sub
 
 ---
 
-## All 24 Tools
+## All 21 Tools
 
 <details>
 <summary><b>Folders (4)</b></summary>
@@ -279,7 +279,7 @@ make test-unit      # Pure-function unit tests — safe for CI, no macOS automat
 make test-e2e       # End-to-end tests — requires running Notes.app + permissions
 ```
 
-### Unit tests (`CheAppleNotesMCPTests`, 112 tests as of v0.2.0)
+### Unit tests (`CheAppleNotesMCPTests`, 188 tests as of v0.3.0)
 
 Cover AppleScript escaping, body/HTML formatting, protobuf decoding, SQL query templates, folder hierarchy, note entity, attachment locator, capability detection, share metadata JSON shape, and handler error paths (`ServerHandlerTests` uses a new `init(sqlite:)` test seam to drive handlers with a nil SQLite reader). `NotesStoreReaderTests` runs 4 integration tests against temp SQLite fixtures. No Notes.app, no network access.
 
@@ -307,17 +307,18 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 | Version | Changes |
 |---------|---------|
+| v0.3.0 | `undo` and `redo` restore notes and no longer delete one permanently that is in Recently Deleted. The batch tools take their items one at a time and say what they did when they stop; `delete_notes_batch` is slower for it. The binary is signed with a Developer ID and notarized. |
 | v0.2.0 | 6 new sharing tools (`get_share_metadata`, `prepare_share_note`, `prepare_share_folder`, + `shared` filter on `list_folders` / `list_notes` / `search_notes`). `shared: Bool` now on every read. Spec-driven via `openspec/specs/apple-notes-sharing-{metadata,workflow}/`. 112 unit + 11 E2E tests. |
 | v0.1.0 | Initial release — 18 tools, dual-track architecture, dual-track body, FDA fallback, undo/redo, batch ops |
 
 ## Technical Details
 
-- **Current Version**: v0.2.0
+- **Current Version**: v0.3.0
 - **macOS**: 13.0 or later
 - **Swift**: 6.0+ toolchain (executable target pinned to Swift 5 language mode; test targets use Swift Testing)
 - **MCP SDK**: modelcontextprotocol/swift-sdk 0.12.x
 - **Architecture**: Universal binary (arm64 + x86_64)
-- **Code signing**: ad-hoc (`codesign --sign -`)
+- **Code signing**: releases are signed with a Developer ID (hardened runtime) and notarized; `make install` signs ad-hoc
 
 ## License
 
