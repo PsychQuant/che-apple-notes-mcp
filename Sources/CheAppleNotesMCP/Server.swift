@@ -358,7 +358,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "redo",
-                description: "Redo the most recently undone operation. After an error, or a redo that is refused, there is nothing left to redo.",
+                description: "Redo the most recently undone operation. The redo of a delete is refused when the note is already in Recently Deleted, or when Notes does not tell its folder, because deleting it there would be permanent. After an error, or a redo that is refused, there is nothing left to redo.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])
@@ -885,6 +885,15 @@ final class CheAppleNotesMCPServer {
                 _ = try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
                 if newBodyHTML != nil { result["undo_limit"] = UndoOutcome.attachmentLimit }
             case .delete(let id, _, _, _):
+                // Deleting a note that is in Recently Deleted already removes it for good.
+                let isGone = try applescript.getNoteFull(id: id).isInRecentlyDeleted
+                guard isGone == false else {
+                    undoStack.abandonRedo()
+                    let reason = isGone == nil
+                        ? "Notes did not say which folder the note is in. Nothing was deleted, because that could be permanent."
+                        : "the note is already in Recently Deleted, and deleting it there would be permanent"
+                    return jsonify(["redone": false, "reason": reason, "id": id] as [String: Any])
+                }
                 try applescript.deleteNote(id: id)
             case .move(let id, _, let toFolder, let account):
                 _ = try applescript.moveNote(id: id, toFolderName: toFolder, account: account)
