@@ -5,7 +5,7 @@ import Testing
 @Suite struct ReleaseScriptTests {
     private static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    private static let otherFiles = ["Sources/CheAppleNotesMCP/Entitlements.plist", "mcpb/PRIVACY.md"]
+    private static let otherFiles = ["Sources/CheAppleNotesMCP/Entitlements.plist", "mcpb/PRIVACY.md", "Makefile"]
     private static let versionFiles = ["Sources/CheAppleNotesMCP/Version.swift", "Sources/CheAppleNotesMCP/Info.plist", "mcpb/manifest.json"]
 
     /// Stand-ins for the tools that look at the program or send it to Apple.
@@ -25,8 +25,9 @@ import Testing
     ]
 
     /// Runs a step with a program in `dist` and the stand-ins, and gives the files that are there after it.
-    private func runWithProgram(_ step: String, status: String = "Accepted", codesign: Int = 0, spctl: String = "Notarized Developer ID")
-        throws -> (status: Int32, error: String, files: [String: String]) {
+    private func runWithProgram(
+        _ step: String, status: String = "Accepted", codesign: Int = 0, spctl: String = "Notarized Developer ID", entitlements: String? = nil
+    ) throws -> (status: Int32, error: String, files: [String: String]) {
         let tools = try TemporaryDirectory()
         for (name, text) in Self.tools {
             let url = tools.url.appendingPathComponent(name)
@@ -38,6 +39,10 @@ import Testing
             "PATH": "\(tools.url.path):/usr/bin:/bin:/usr/sbin:/sbin", "NOTARY_PROFILE": "none",
             "STATUS": status, "REFUSED_BY_CODESIGN": "\(codesign)", "SOURCE": spctl,
         ]) { root in
+            if let entitlements {
+                try Data("<plist version=\"1.0\"><dict>\(entitlements)</dict></plist>".utf8)
+                    .write(to: root.appendingPathComponent("Sources/CheAppleNotesMCP/Entitlements.plist"))
+            }
             let dist = root.appendingPathComponent("dist")
             try FileManager.default.createDirectory(at: dist, withIntermediateDirectories: true)
             for name in ["CheAppleNotesMCP", "CheAppleNotesMCP.sha256", "che-apple-notes-mcp.mcpb"] {
@@ -52,9 +57,9 @@ import Testing
         return (result.status, result.error, files)
     }
 
-    /// Runs the script in a folder that has the script and the files that it reads.
+    /// Runs the script, or another command, in a folder that has the script and the files that it reads.
     private func run(
-        _ step: String, environment: [String: String] = [:], change: (URL) throws -> Void = { _ in },
+        _ step: String, with command: String = "scripts/release.sh", environment: [String: String] = [:], change: (URL) throws -> Void = { _ in },
         after: (URL) throws -> Void = { _ in }
     ) throws -> (status: Int32, error: String, dist: Bool) {
         let directory = try TemporaryDirectory()
@@ -67,7 +72,8 @@ import Testing
 
         let process = Process()
         let error = Pipe()
-        process.executableURL = directory.url.appendingPathComponent("scripts/release.sh")
+        process.currentDirectoryURL = directory.url
+        process.executableURL = command.hasPrefix("/") ? URL(fileURLWithPath: command) : directory.url.appendingPathComponent(command)
         process.arguments = [step]
         process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"].merging(environment) { $1 }
         process.standardOutput = FileHandle.nullDevice
@@ -85,6 +91,32 @@ import Testing
         let url = Self.root.appendingPathComponent("Sources/CheAppleNotesMCP/Entitlements.plist")
         let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
         #expect(plist as? [String: Bool] == ["com.apple.security.automation.apple-events": true])
+    }
+
+    // spectra-scenario: release-files / Program is signed / entitlements of the program
+    @Test(arguments: [
+        "", "<key>com.apple.security.automation.apple-events</key><false/>",
+        "<key>com.apple.security.automation.apple-events</key><true/><key>com.apple.security.get-task-allow</key><true/>",
+    ])
+    func `A program with other entitlements is refused`(entitlements: String) throws {
+        let result = try runWithProgram("notarize", entitlements: entitlements)
+        #expect(result.status == 1)
+        #expect(result.error.contains("does not have the entitlement com.apple.security.automation.apple-events and no other one"))
+    }
+
+    // spectra-scenario: release-files / Something is missing / make release-signed without a build
+    @Test func `make release-signed without its variables does not build first`() throws {
+        let tools = try TemporaryDirectory()
+        let swift = tools.url.appendingPathComponent("swift")
+        try Data("#!/bin/bash\ntouch swift-was-called\n".utf8).write(to: swift)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: swift.path)
+        var called = true
+        let result = try run("release-signed", with: "/usr/bin/make", environment: ["PATH": "\(tools.url.path):/usr/bin:/bin:/usr/sbin:/sbin"], after: {
+            called = FileManager.default.fileExists(atPath: $0.appendingPathComponent("swift-was-called").path)
+        })
+        #expect(result.status != 0)
+        #expect(result.error.contains("Error: DEVELOPER_ID is not set."))
+        #expect(!called)
     }
 
     // spectra-scenario: release-files / Program is not notarized / answer of Apple

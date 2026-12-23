@@ -21,6 +21,8 @@ SOURCES=Sources/$NAME
 KEY=com.apple.security.automation.apple-events
 BINARY=dist/$NAME
 PACKAGE=dist/che-apple-notes-mcp.mcpb
+# The one tool that is downloaded. A fixed version, so that a new one does not run unseen in a release.
+VALIDATOR=@anthropic-ai/mcpb@2.1.2
 
 fail() { echo "Error: $*" >&2; exit 1; }
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$2" 2>/dev/null || true; }
@@ -82,6 +84,7 @@ build() {
     for rpath in $(otool -l "$work/$NAME" | grep -A2 LC_RPATH | awk '/path/ { print $2 }' | grep '^/' | grep -v '^/usr/lib/' | sort -u); do
         install_name_tool -delete_rpath "$rpath" "$work/$NAME"
     done
+    # Here `-` means every byte of the file, not the standard input. Without it most of the text is not looked at.
     if strings - "$work/$NAME" | grep -E '/Users/|/var/folders|/private/tmp'; then fail "the program has these paths of this Mac"; fi
     check_program "$work/$NAME"
     mkdir -p dist
@@ -98,8 +101,8 @@ check_signature() {
     grep -q '^Authority=Developer ID Application' <<<"$details" || fail "$1 is not signed with a Developer ID"
     grep -q 'flags=.*(runtime)' <<<"$details" || fail "$1 does not have the hardened runtime"
     # Without this entitlement macOS refuses the access to Notes and does not ask the user.
-    [ "$(codesign -d --entitlements - --xml "$1" 2>/dev/null | /usr/bin/plutil -extract "${KEY//./\\.}" raw -o - -)" = true ] ||
-        fail "$1 does not have the entitlement $KEY"
+    [ "$(codesign -d --entitlements - --xml "$1" 2>/dev/null | /usr/bin/plutil -convert json -o - - 2>/dev/null)" = "{\"$KEY\":true}" ] ||
+        fail "$1 does not have the entitlement $KEY and no other one"
 }
 
 sign() {
@@ -146,7 +149,7 @@ pack() {
     mkdir "$work/server"
     cp "$BINARY" "$work/server/"
     cp mcpb/manifest.json mcpb/PRIVACY.md "$work/"
-    npx -y @anthropic-ai/mcpb validate "$work/manifest.json"
+    npx -y "$VALIDATOR" validate "$work/manifest.json"
     (cd "$work" && zip -qr package.mcpb manifest.json PRIVACY.md server)
     # The hash alone, without the name of the file.
     shasum -a 256 "$BINARY" | awk '{ print $1 }' >"$BINARY.sha256"
