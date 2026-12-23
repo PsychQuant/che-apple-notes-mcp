@@ -14,6 +14,9 @@ protocol NotesScripting: AnyObject {
     func createNote(title: String, bodyHTML: String, folder: String?, account: String?) throws -> String
     func updateNote(id: String, newTitle: String?, newBodyHTML: String?) throws -> String
     func deleteNote(id: String) throws
+    /// Deletes the note only when that does not remove it for good. An error
+    /// that is thrown comes from the delete, not from the look before it.
+    func deleteNoteOutsideRecentlyDeleted(id: String) throws -> NotesController.DeleteOutcome
     func moveNote(id: String, toFolderName: String, account: String?) throws
     func listNotesInFolder(_ folderName: String, account: String?, limit: Int?) throws -> [NotesController.ASNoteRow]
     func getNoteBody(id: String) throws -> String

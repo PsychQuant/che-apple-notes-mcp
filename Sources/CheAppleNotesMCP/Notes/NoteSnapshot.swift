@@ -70,13 +70,14 @@ extension NotesScripting {
         do {
             switch operation {
             case .create(let id):
-                // Deleting a note that is there already removes it for good.
-                guard let isGone = try getNoteFull(id: id).isInRecentlyDeleted else {
+                switch try deleteNoteOutsideRecentlyDeleted(id: id) {
+                case .deleted, .alreadyInRecentlyDeleted: break
+                case .notAsked(let error): throw error
+                case .folderNotTold:
                     throw NotesController.ControllerError.unexpectedResult(
                         "Notes did not say which folder the note is in. Nothing was deleted, because that could be permanent. undo can be called again."
                     )
                 }
-                if !isGone { try deleteNote(id: id) }
             case .update(let id, let oldTitle, let oldBodyHTML, _, let newBodyHTML):
                 let body = newBodyHTML == nil ? nil : oldBodyHTML
                 try restoreNote(id: id, title: oldTitle, bodyHTML: body)

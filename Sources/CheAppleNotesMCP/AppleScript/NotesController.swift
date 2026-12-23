@@ -145,6 +145,28 @@ final class NotesController {
         _ = try runReturningString(NoteScriptBuilder.deleteNote(id: id))
     }
 
+    /// What came of a delete that must not be permanent.
+    enum DeleteOutcome {
+        case deleted
+        case alreadyInRecentlyDeleted
+        /// Notes did not say which folder the note is in, and was not asked to delete it.
+        case folderNotTold
+        /// The look at the folder failed, and Notes was not asked to delete the note.
+        case notAsked(ControllerError)
+    }
+
+    func deleteNoteOutsideRecentlyDeleted(id: String) throws -> DeleteOutcome {
+        let answer = try runReturningList(NoteScriptBuilder.deleteNoteOutsideRecentlyDeleted(id: id))
+        switch answer.first {
+        case "deleted": return .deleted
+        case "in Recently Deleted": return .alreadyInRecentlyDeleted
+        case "folder not told": return .folderNotTold
+        case "not asked" where answer.count == 3:
+            return .notAsked(.executionFailed(number: Int(answer[2]) ?? -1, message: answer[1]))
+        default: throw ControllerError.unexpectedResult("the delete was answered with \(answer)")
+        }
+    }
+
     func moveNote(id: String, toFolderName: String, account: String?) throws {
         _ = try runReturningString(NoteScriptBuilder.moveNote(
             id: id, toFolderName: toFolderName, account: account
