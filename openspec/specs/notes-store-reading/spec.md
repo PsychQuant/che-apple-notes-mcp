@@ -311,7 +311,11 @@ The `id` that `list_folders` gives from the store is the identifier that the sto
 ---
 ### Requirement: A folder name SHALL stand for every folder that has it
 
-Two folders can have the same name, in two accounts or inside two other folders. `list_notes` with `folder` SHALL have the notes of every folder with that name, among the folders of `account` if that is given. When the server reads the store, its other filters, its order and its `limit` SHALL apply to all of them together, upper and lower case count, and `folder_id` names one folder. Without the store, Notes looks for the name, and it does not tell upper from lower case. The answer SHALL have the notes of every folder that Notes finds, up to `limit`, among the folders of `account` if that is given, and a name that Notes does not find is the error of Notes. A call without `folder` SHALL read the folders named `Notes` then, one of which each account can have.
+Two folders can have the same name, in two accounts or inside two other folders. `list_notes` with `folder` SHALL have the notes of every folder with that name, among the folders of `account` if that is given.
+
+When the server reads the store, the other filters, the order and `limit` SHALL apply to the notes of all these folders together. Upper and lower case count in the name. A `folder_id` SHALL count instead of the name when both are given.
+
+When the server has no store, Notes looks for the name, and it does not tell upper from lower case. The answer SHALL have the notes of every folder that Notes finds, up to `limit`, and a name that Notes does not find SHALL be the error of Notes. When the server has no store and the call has no `folder`, the answer SHALL have the notes of the folders named `Notes`, one of which each account can have.
 
 #### Scenario: Several folders have the name
 
