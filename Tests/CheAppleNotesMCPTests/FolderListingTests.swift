@@ -100,10 +100,10 @@ import Testing
     }
 
     // spectra-scenario: notes-store-reading / Folder is given by name and by id / folder and folder_id together
-    @Test(arguments: ["Archive", "Inbx"])
-    func listNotesTakesTheFolderIDBeforeTheName(folder: String) async throws {
-        let notes = try await call("list_notes", ["folder_id": "FOLDER-2", "folder": .string(folder)], on: makeServer())
-        #expect(Array(notes.keys) == ["Groceries"])
+    @Test(arguments: [("FOLDER-2", "Archive", ["Groceries"]), ("FOLDER-2", "Inbx", ["Groceries"]), ("FOLDER-4", "Inbox", [])])
+    func listNotesTakesTheFolderIDBeforeTheName(id: String, folder: String, titles: [String]) async throws {
+        let notes = try await call("list_notes", ["folder_id": .string(id), "folder": .string(folder)], on: makeServer())
+        #expect(Array(notes.keys) == titles)
     }
 
     /// `list_notes` with these arguments answers with this error, not with notes.
