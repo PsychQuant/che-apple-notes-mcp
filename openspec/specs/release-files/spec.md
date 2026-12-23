@@ -23,6 +23,12 @@ The script SHALL NOT change the version, make a tag, or publish anything.
 - **WHEN** the step `build` runs
 - **THEN** it ends in an error that gives the three versions, and there is no `dist` folder
 
+##### Example: changes that are not committed
+
+- **GIVEN** `git status` lists a changed file of the repository
+- **WHEN** the step `build` runs
+- **THEN** it ends in an error that says that the release is built from the commit, and there is no `dist` folder
+
 ---
 ### Requirement: The program SHALL be signed with what macOS needs to ask for Notes
 
@@ -48,7 +54,7 @@ The script SHALL NOT change the version, make a tag, or publish anything.
 ---
 ### Requirement: Only a notarized program SHALL be packed
 
-`scripts/release.sh notarize` SHALL send the signed program to Apple with the keychain profile in `NOTARY_PROFILE` and wait for the answer. An answer other than `Accepted` SHALL be an error. `scripts/release.sh pack` SHALL make `dist/CheAppleNotesMCP.sha256`, which has the hash and no name, and `dist/che-apple-notes-mcp.mcpb` with the manifest, the privacy text and the program. The tool that checks the manifest is downloaded, so the script SHALL name its exact version. After the answer of Apple, and again before the packing, the script SHALL check that `codesign` finds the program notarized and that macOS accepts it. A program that is not notarized SHALL NOT be packed, and the two files of an older program SHALL NOT stay in `dist/`.
+`scripts/release.sh notarize` SHALL send the signed program to Apple with the keychain profile in `NOTARY_PROFILE` and wait for the answer. An answer other than `Accepted` SHALL be an error that says where to look for the reason, also when the command itself ends in an error. `scripts/release.sh pack` SHALL make `dist/CheAppleNotesMCP.sha256`, which has the hash and no name, and `dist/che-apple-notes-mcp.mcpb` with the manifest, the privacy text and the program. The tool that checks the manifest is downloaded, so the script SHALL name its exact version, and a day after which no newer version of the packages below it is taken. After the answer of Apple, and again before the packing, the script SHALL check that `codesign` finds the program notarized and that macOS accepts it. A program that is not notarized SHALL NOT be packed, and the two files of an older program SHALL NOT stay in `dist/`.
 
 `scripts/release.sh all`, which `make release-signed` calls, SHALL run `build`, `sign`, `notarize` and `pack` in this order, and SHALL stop at the first error.
 
@@ -60,8 +66,8 @@ The script SHALL NOT change the version, make a tag, or publish anything.
 ##### Example: answer of Apple
 
 - **GIVEN** a signed program
-- **WHEN** the step `notarize` runs, and Apple answers `Accepted`; or it answers `Invalid`; or it answers `Accepted` and `codesign` or `spctl` does not find the program notarized
-- **THEN** the step works in the first case only
+- **WHEN** the step `notarize` runs, and Apple answers `Accepted`; or it answers `Invalid` and the command ends in an error; or it answers `Accepted` and `codesign` or `spctl` does not find the program notarized
+- **THEN** the step works in the first case only, and the error of the second one says that Apple did not accept the file
 
 ##### Example: nothing is packed
 
@@ -108,3 +114,19 @@ The files of the repository SHALL NOT have the identity or the name of the keych
 - **GIVEN** there is no `dist/CheAppleNotesMCP`
 - **WHEN** the step `notarize` or `pack` runs
 - **THEN** the error says to run the step `build` first
+
+---
+### Requirement: Reading the Makefile SHALL NOT start a build
+
+Some versions of the MCP SDK need other flags for the compiler, and a build finds out whether they do. Only a target that uses these flags SHALL start this build, and once at most for each call of `make`. A target that does not use them, such as `clean` and `release-signed`, SHALL NOT start it.
+
+#### Scenario: Makefile is read
+
+- **WHEN** `make` is called with a target
+- **THEN** a build for the flags runs only when the target uses them
+
+##### Example: builds that a target starts
+
+- **GIVEN** a stand-in for `swift` that counts its calls
+- **WHEN** `make -n` is called with each target
+- **THEN** `release-signed` and `clean` call it 0 times, and `build`, `release`, `install`, `test`, `test-unit` and `test-e2e` call it once
