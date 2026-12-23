@@ -55,7 +55,7 @@ The store marks a hidden folder in the column `ZISHIDDENNOTECONTAINER` of `ZICCL
 
 #### Scenario: No folder has the name
 
-- **WHEN** `list_notes` is called with a `folder` that no folder, or no folder of the given account, has as its name
+- **WHEN** `list_notes` is called without `folder_id` and with a `folder` that no folder, or no folder of the given account, has as its name
 - **THEN** it answers with an error that names the folder, and no notes
 
 ##### Example: folder name that matches no folder
@@ -84,7 +84,7 @@ The store marks a hidden folder in the column `ZISHIDDENNOTECONTAINER` of `ZICCL
 #### Scenario: Folder is given by name and by id
 
 - **WHEN** the server reads the store, and `list_notes` is called with `folder_id` and with text for `folder`
-- **THEN** the answer has the notes of the folder with that id, whatever that text is
+- **THEN** the answer has the notes of the folder with that id, whether or not a folder has that name
 
 ##### Example: folder and folder_id together
 
