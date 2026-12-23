@@ -12,6 +12,7 @@ enum NoteReference: Equatable {
 
     private static let scheme = "x-coredata://"
     static let noteEntity = "ICNote"
+    static let folderEntity = "ICFolder"
 
     init(_ id: String) {
         guard id.lowercased().hasPrefix(Self.scheme) else {
@@ -73,5 +74,40 @@ struct NoteIDResolver {
         case .otherURL:
             return id
         }
+    }
+}
+
+/// Turns the id of a folder that a caller gives into the id that Notes accepts.
+struct FolderIDResolver {
+    let store: NotesStoreReader?
+
+    /// - Returns: the store-form id. An `x-coredata` id is returned unchanged:
+    ///   only Notes can judge it, and it refuses the id of a note or an account.
+    func resolve(_ id: String) throws -> String {
+        guard case .uuid = NoteReference(id) else { return id }
+        guard let store else {
+            throw NotesServerError.featureRequiresSQLite("folder lookup by UUID")
+        }
+        let folders = try store.listFolders().filter { $0.identifier == id }
+        guard let folder = folders.first else {
+            throw NotesServerError.invalidArgument("folder not found: no folder has the id \(id)")
+        }
+        let storeForm = store.storeUUID.flatMap { uuid in
+            uuid.isEmpty ? nil : { (folder: Folder) in "x-coredata://\(uuid)/\(NoteReference.folderEntity)/p\(folder.pk)" }
+        }
+        guard folders.count == 1 else {
+            throw NotesServerError.invalidArgument(Self.severalFolders(folders, id: id, storeForm: storeForm))
+        }
+        return storeForm?(folder) ?? id
+    }
+
+    private static func severalFolders(_ folders: [Folder], id: String, storeForm: ((Folder) -> String)?) -> String {
+        let accounts = folders.map { "\"\($0.accountName ?? "")\"" }
+        guard let storeForm else {
+            return "\(folders.count) folders have the id \(id), in the accounts \(accounts.joined(separator: " and ")). Nothing was done. "
+                + "The store does not tell its own id, so there is no other id to give for them."
+        }
+        let choices = zip(folders, accounts).map { "\(storeForm($0)) (account \($1))" }.joined(separator: ", ")
+        return "\(folders.count) folders have the id \(id). Nothing was done. Give one of these instead: \(choices)"
     }
 }

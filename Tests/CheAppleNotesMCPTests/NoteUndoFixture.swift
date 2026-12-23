@@ -231,11 +231,27 @@ class FakeNotes: NotesScripting {
 
     func prepareShareNote(id: String) throws { try write("share \(id)") }
 
+    private func change(_ call: String, folder id: String) throws {
+        try write("\(call) \(id)")
+        guard folders[id] != nil else { throw Self.noSuchObject }
+    }
+
+    func renameFolder(id: String, newTitle: String) throws -> String {
+        try change("rename folder", folder: id)
+        folders[id] = newTitle
+        return id
+    }
+
+    func deleteFolder(id: String) throws {
+        try change("delete folder", folder: id)
+        folders[id] = nil
+    }
+
+    func prepareShareFolder(id: String) throws { try change("share folder", folder: id) }
+
     // Not used by the note-undo tests.
     func listFolders() throws -> [NotesController.ASFolderRow] { [] }
     func createFolder(title: String, account: String?) throws -> String { "" }
-    func renameFolder(id: String, newTitle: String) throws -> String { id }
-    func deleteFolder(id: String) throws {}
     func createNote(title: String, bodyHTML: String, folder: String?, account: String?) throws -> String {
         try write("create")
         guard let folderID = folders.first(where: { $0.value == folder ?? "Inbox" })?.key else { throw Self.noSuchObject }
@@ -245,5 +261,4 @@ class FakeNotes: NotesScripting {
         return id
     }
     func listNotesInFolder(_ folderName: String, account: String?, limit: Int?) throws -> [NotesController.ASNoteRow] { [] }
-    func prepareShareFolder(id: String) throws {}
 }
