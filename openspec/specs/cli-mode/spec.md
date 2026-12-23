@@ -8,12 +8,12 @@ Defines how the input of `--cli`, as JSON or as options, becomes the arguments o
 
 ### Requirement: A JSON null SHALL count as not given
 
-With `--cli` and JSON on standard input, an argument whose value is null SHALL have the effect that it has in an MCP call: the tool acts as if the argument was not given. It SHALL NOT count as an empty text. This also holds for the fields of the entries of `notes` in `create_notes_batch`.
+With `--cli`, a null in JSON SHALL have the effect that it has in an MCP call, in the JSON on standard input and in JSON that is the value of an option. An argument that is null counts as not given, and so does a field that is null in an entry of `notes` of `create_notes_batch`. A null in `keywords` of `search_notes` is left out of the list, and one in `ids` is refused (specification `note-undo`). A null SHALL NOT count as an empty text.
 
 #### Scenario: JSON input has a null
 
-- **WHEN** a tool is called with `--cli` and JSON in which an argument is null
-- **THEN** it answers and acts as for the same JSON without that argument
+- **WHEN** a tool is called with `--cli` and JSON in which an argument, or a field of an entry of `notes`, is null
+- **THEN** it answers and acts as for the same JSON without that argument or field
 
 ##### Example: null body of an update
 
@@ -33,10 +33,22 @@ With `--cli` and JSON on standard input, an argument whose value is null SHALL h
 - **WHEN** `create_note` is called with `body_text` null and a `body_html`, and `create_notes_batch` with one entry of the same kind
 - **THEN** each of them makes one note with that `body_html`
 
+##### Example: null in the JSON of an option
+
+- **GIVEN** the test store
+- **WHEN** `create_notes_batch` is called with the option `--notes`, whose value is a list with one entry that has `body_text` null and a `body_html`
+- **THEN** one note with that `body_html` is made
+
+##### Example: null among the keywords
+
+- **GIVEN** the test store
+- **WHEN** `search_notes` is called with `keywords` `["zzz", null]`, with `["Groceries", null]`, and with `[null]`, on standard input and with the option `--keywords`
+- **THEN** the first answer is an empty list, the second has the note `Groceries`, and the third is the error `provide 'keyword' or 'keywords'`
+
 ---
 ### Requirement: An option that takes text SHALL be handed over as typed
 
-With `--cli` and options, the schema of the tool tells which arguments are text. The value of such an option SHALL reach the tool as it was typed, also when it looks like a number, a list, an object, `true` or `false`. The values of the other options SHALL be read as numbers, switches and lists.
+With `--cli` and options, the schema of the tool tells which arguments are text. The value of such an option SHALL reach the tool as it was typed, also when it looks like a number, a list, an object, `true` or `false`. The values of the other options SHALL be read as numbers, switches and lists. A value that is one of `--version`, `-v`, `--help`, `-h` and `--setup` does not reach a tool: the program takes these five for itself, wherever they are.
 
 #### Scenario: Text looks like something else
 
