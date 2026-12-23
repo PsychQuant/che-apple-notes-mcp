@@ -715,7 +715,7 @@ final class CheAppleNotesMCPServer {
             ] as [String: Any])
         case .folderNotTold:
             throw NotesController.ControllerError.unexpectedResult(
-                "Notes did not say which folder the note is in. Nothing was deleted, because that could be permanent. delete_note can be called again."
+                "Notes did not say which folder the note is in. Nothing was deleted, because that could be permanent. Look in Notes where the note is: another delete_note could delete it permanently."
             )
         case .notAsked(let error): throw error
         }

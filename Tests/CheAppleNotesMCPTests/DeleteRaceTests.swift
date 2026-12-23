@@ -119,7 +119,7 @@ import Testing
 
     // spectra-scenario: note-undo / Look does not allow the delete / failed look before the delete of delete_note
     @Test(arguments: [
-        (nil, "Nothing was deleted"), (FakeNotes.timedOut, "-1712"), (FakeNotes.noSuchObject, "-1728"),
+        (nil, "another delete_note could delete it permanently"), (FakeNotes.timedOut, "-1712"), (FakeNotes.noSuchObject, "-1728"),
     ] as [(NotesController.ControllerError?, String)])
     func `delete_note does not say that a note may be deleted when the look failed`(
         error: NotesController.ControllerError?, answer: String
