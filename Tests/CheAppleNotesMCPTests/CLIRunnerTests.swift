@@ -67,6 +67,26 @@ import Testing
         #expect(notes.notes.values.filter { $0.body.contains("<div>x</div>") }.count == 2)
     }
 
+    // spectra-scenario: cli-mode / JSON input has a null / null in the JSON of an option
+    @Test func aNullInTheJSONOfAnOptionIsNotABody() async throws {
+        let entries = #"[{"title": "New", "body_text": null, "body_html": "<div>x</div>"}]"#
+        #expect(try await options("create_notes_batch", "--notes", entries).contains("\"count\" : 1"))
+        #expect(notes.notes.values.filter { $0.body.contains("<div>x</div>") }.count == 1)
+    }
+
+    // spectra-scenario: cli-mode / JSON input has a null / null among the keywords
+    @Test func aNullAmongTheKeywordsIsLeftOut() async throws {
+        for (keywords, expected) in [
+            (#"["zzz", null]"#, "[\n\n]"),
+            (#"["Groceries", null]"#, try await json("search_notes", #"{"keyword": "Groceries"}"#)),
+            ("[null]", "Error: provide 'keyword' or 'keywords'")
+        ] {
+            #expect(try await json("search_notes", "{\"keywords\": \(keywords)}") == expected)
+            #expect(try await options("search_notes", "--keywords", keywords) == expected)
+        }
+        #expect(try await json("search_notes", #"{"keyword": "Groceries"}"#).contains("NOTE-3"))
+    }
+
     // spectra-scenario: note-undo / An entry of ids is not text / entry that is not text
     @Test(arguments: ["move_notes_batch", "delete_notes_batch"], ["null", "7", #"{"id": "NOTE-3"}"#])
     func aBatchWithAnIdThatIsNotTextIsRefused(tool: String, entry: String) async throws {

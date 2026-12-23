@@ -16,9 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `list_folders` is right in the first call after the column for hidden folders was added or removed while the server was running. (#33)
 - An empty list from Notes no longer stops the server. Without Full Disk Access, `list_notes` for a folder without notes ended the process, and the undo history was lost with it. (#15)
 - Calls that read the Notes store at the same time no longer stop the server. They used one SQLite connection without taking turns, so two overlapping calls of `get_note` could end the process, and the undo history was lost with it. Now one call reads after the other, and a read that fails keeps its own error. (#19)
-- With `--cli`, a JSON null counts as not given, as in an MCP call. It counted as an empty text: `update_note` with `body_text: null` emptied the note, `list_notes` with `account: null` found nothing, and `create_note` refused a `body_html` next to a `body_text` that was null. (#23)
+- With `--cli`, a JSON null counts as not given, as in an MCP call. It counted as an empty text: `update_note` with `body_text: null` emptied the note, `list_notes` with `account: null` found nothing, a null in the `keywords` of `search_notes` found every note, and `create_note` refused a `body_html` next to a `body_text` that was null. (#23)
 - With `--cli`, an option that takes text keeps it as typed. `--folder 007` looked for a folder `7`, `--title 1.50` made the title `1.5`, and the filter `--folder "[2024]"` was dropped. (#23)
-- `move_notes_batch` and `delete_notes_batch` refuse an entry of `ids` that is not text, for example a null, before any note is changed. An MCP call left such entries out without a word. (#23)
+- `move_notes_batch` and `delete_notes_batch` refuse an entry of `ids` that is not text, for example a null, before any note is changed. An MCP call left out a null, a list or an object without a word. (#23)
 
 ## [0.3.0] - 2026-12-23
 

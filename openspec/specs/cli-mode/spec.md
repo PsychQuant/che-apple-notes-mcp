@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how the input of `--cli`, as JSON or as options, becomes the arguments of a tool. It exists so that a call with `--cli` does what the same call does over MCP.
+Defines how the input of `--cli`, as JSON or as options, becomes the arguments of a tool. It exists so that a null and a text keep their meaning on the way to a tool.
 
 ## Requirements
 
