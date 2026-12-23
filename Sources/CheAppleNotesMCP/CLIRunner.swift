@@ -66,12 +66,18 @@ enum CLIRunner {
         return .string(str)
     }
 
-    static func toMCPArguments(_ args: [String: String]) -> [String: Value] {
-        var result: [String: Value] = [:]
-        for (key, value) in args {
-            result[key] = inferValue(value)
+    /// The tool and its arguments, from options. An argument that the tool takes
+    /// as text stays as typed: a folder can have the name `007`.
+    static func parseOptions(
+        _ args: [String], for server: CheAppleNotesMCPServer
+    ) throws -> (tool: String, arguments: [String: Value]) {
+        let (tool, options) = try parseArgs(args)
+        let texts = server.textArguments(of: tool)
+        var arguments: [String: Value] = [:]
+        for (key, value) in options {
+            arguments[key] = texts.contains(key) ? .string(value) : inferValue(value)
         }
-        return result
+        return (tool, arguments)
     }
 
     static func jsonToValue(_ obj: Any) -> Value {
@@ -91,7 +97,7 @@ enum CLIRunner {
         case let dict as [String: Any]:
             return .object(dict.mapValues { jsonToValue($0) })
         case is NSNull:
-            return .string("")
+            return .null
         default:
             return .string("\(obj)")
         }
@@ -131,9 +137,7 @@ enum CLIRunner {
             let mcpArgs: [String: Value]
 
             if hasToolNameInArgs(args) {
-                let (tool, strArgs) = try parseArgs(args)
-                toolName = tool
-                mcpArgs = toMCPArguments(strArgs)
+                (toolName, mcpArgs) = try parseOptions(args, for: server)
             } else if isatty(fileno(stdin)) == 0 {
                 let inputData = FileHandle.standardInput.readDataToEndOfFile()
                 guard let input = String(data: inputData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),

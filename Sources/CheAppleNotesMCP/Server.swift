@@ -377,6 +377,17 @@ final class CheAppleNotesMCPServer {
         ]
     }
 
+    /// The arguments that the schema of the tool declares as text.
+    func textArguments(of tool: String) -> Set<String> {
+        guard case .object(let schema)? = tools.first(where: { $0.name == tool })?.inputSchema,
+              case .object(let properties)? = schema["properties"]
+        else { return [] }
+        return Set(properties.keys.filter { name in
+            guard case .object(let property)? = properties[name] else { return false }
+            return property["type"] == .string("string")
+        })
+    }
+
     // MARK: - Handler wiring
 
     private func registerHandlers() async {
@@ -1053,7 +1064,13 @@ final class CheAppleNotesMCPServer {
     private func resolveNoteIDs(_ values: [Value]) throws -> [String] {
         let resolver = NoteIDResolver(store: sqlite)
         var seen: Set<String> = []
-        return try values.compactMap { $0.stringValue }.map(resolver.resolve).filter { seen.insert($0.lowercased()).inserted }
+        let ids = try values.enumerated().map { index, value in
+            guard case .string(let id) = value else {
+                throw NotesServerError.invalidArgument("ids[\(index)] is not text. No note was changed.")
+            }
+            return id
+        }
+        return try ids.map(resolver.resolve).filter { seen.insert($0.lowercased()).inserted }
     }
 
     private func jsonify(_ obj: Any) -> String {
