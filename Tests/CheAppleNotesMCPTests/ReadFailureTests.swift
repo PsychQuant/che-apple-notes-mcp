@@ -18,6 +18,15 @@ private struct ReadClient: @unchecked Sendable {
     }
 }
 
+/// A lock that tells when somebody asks for it.
+private final class AskedLock: NSLock, @unchecked Sendable {
+    let asked = DispatchSemaphore(value: 0)
+    override func lock() {
+        asked.signal()
+        super.lock()
+    }
+}
+
 /// Reads that fail in SQLite, and reads that overlap, on the folder store of
 /// `openspec/specs/notes-store-reading/spec.md` (#33, #19). A second connection
 /// locks or changes the store while the server has it open.
@@ -194,22 +203,22 @@ private struct ReadClient: @unchecked Sendable {
     }
 
     /// No read tool uses these two. A tool that changes notes ends with a checkpoint.
-    /// The test holds the connection, as a call that reads does, so that a use that
-    /// does not wait for its turn is seen every time and not only when two calls meet.
+    /// The test holds the lock, as a call that reads does. A use that does not ask
+    /// for it is seen every time, and not only when two calls meet.
     @Test(arguments: ["checkpoint", "listAccounts"])
     func theOtherUsesOfTheConnectionTakeTheirTurn(use: String) throws {
-        nonisolated(unsafe) let reader = try NotesStoreReader(at: url)
-        let started = DispatchSemaphore(value: 0)
+        let lock = AskedLock()
+        nonisolated(unsafe) let reader = try NotesStoreReader(at: url, lock: lock)
         let done = DispatchSemaphore(value: 0)
-        reader.lock.lock()
+        lock.lock()
+        try #require(lock.asked.wait(timeout: .now()) == .success)
         Thread.detachNewThread {
-            started.signal()
             if use == "checkpoint" { reader.checkpoint() } else { _ = try? reader.listAccounts() }
             done.signal()
         }
-        #expect(started.wait(timeout: .now() + 10) == .success)
-        #expect(done.wait(timeout: .now() + 0.5) == .timedOut)
-        reader.lock.unlock()
+        #expect(lock.asked.wait(timeout: .now() + 10) == .success)
+        #expect(done.wait(timeout: .now()) == .timedOut)
+        lock.unlock()
         #expect(done.wait(timeout: .now() + 10) == .success)
     }
 

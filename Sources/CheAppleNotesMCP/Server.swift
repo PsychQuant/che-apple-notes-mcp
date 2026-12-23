@@ -335,7 +335,7 @@ final class CheAppleNotesMCPServer {
             // Undo/redo
             Tool(
                 name: "undo",
-                description: "Undo the most recent create_note, update_note, delete_note or move_note of this server process. create_notes_batch counts as one create for each note, so undo reverts one of its notes at a time. Undo of update_note writes the old title and body over any later edit of them. undone is false, with a reason, when Notes cannot restore the old state, and for a change that Notes answered with an error, because it is not known whether that change was made.",
+                description: "Undo the most recent create_note, update_note, delete_note or move_note of this server process. create_notes_batch counts as one create for each note, so undo reverts one of its notes at a time. Undo of update_note writes the old title and body over any later edit of them. undone is false, with a reason, when Notes cannot restore the old state, and for a change that Notes did not confirm, because it is not known whether that change was made.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])
@@ -416,9 +416,12 @@ final class CheAppleNotesMCPServer {
     /// What the list that a tool just gave from the store does not have. It is not
     /// a part of the list, whose form is as it was.
     func notice(after tool: String, arguments: [String: Value]) -> String? {
-        guard ["list_folders", "list_notes", "list_notes_quick", "search_notes"].contains(tool),
-              arguments["folder_id"]?.stringValue == nil, (try? store.reader()) != nil else { return nil }
-        return accountsNotRead(for: arguments["account"]?.stringValue)
+        guard ["list_folders", "list_notes", "list_notes_quick", "search_notes"].contains(tool) else { return nil }
+        // A name that the tool does not have changed nothing in the list, so it changes nothing here.
+        let own = textArguments(of: tool)
+        let given = arguments.filter { own.contains($0.key) }.compactMapValues(\.stringValue)
+        guard given["folder_id"] == nil, (try? store.reader()) != nil else { return nil }
+        return accountsNotRead(for: given["account"])
     }
 
     /// Notes has some accounts outside the store. Asking Notes for their folders
@@ -824,7 +827,7 @@ final class CheAppleNotesMCPServer {
         }
     }
 
-    /// Ask Notes for one change. When it answers with an error, the change may
+    /// Ask Notes for one change. When it does not confirm it, the change may
     /// have been made: the history then keeps a step for it, so that undo does
     /// not pass over it to an older change, and the error says so.
     /// - Parameter old: the note before the change; nil when the change cannot lose its content.

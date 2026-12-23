@@ -113,9 +113,9 @@ private final class NotesThatStop: FakeNotes {
 
 /// Notes says that a note is gone, and is not asked for the new one.
 private final class NotesThatRefuseANewNote: FakeNotes {
-    var refusesWith: Int?
+    var refusesWith: NotesController.ControllerError?
     override func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
-        if let refusesWith { throw NotesController.ControllerError.executionFailed(number: refusesWith, message: "No.") }
+        if let refusesWith { throw refusesWith }
         return try super.recreateNote(title: title, bodyHTML: bodyHTML, folderID: folderID)
     }
 }
@@ -232,15 +232,20 @@ private final class NotesThatGiveNoID: FakeNotes {
     }
 
     // spectra-scenario: note-undo / Undo meets an error / new note that Notes was not asked for
-    @Test(arguments: [-1743, -600])
-    func `An undo that Notes did not get can be called again`(number: Int) async throws {
+    @Test(arguments: [
+        (.executionFailed(number: -1743, message: "No."), "-1743"), (.executionFailed(number: -600, message: "No."), "-600"),
+        (.notCompiled("Expected end of line."), "Expected end of line."),
+    ] as [(NotesController.ControllerError, String)])
+    func `An undo that Notes did not get can be called again`(error: NotesController.ControllerError, reason: String) async throws {
         let notes = NotesThatRefuseANewNote()
         let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
         _ = try await server.executeToolCall(name: "delete_note", arguments: ["id": .string(TestStore.noteID)])
         notes.notes[TestStore.noteID] = nil
 
-        notes.refusesWith = number
-        #expect(try await failure(server, "undo", [:]).contains("\(number)"))
+        notes.refusesWith = error
+        let text = try await failure(server, "undo", [:])
+        #expect(text.contains(reason))
+        #expect(!text.contains("may have been"))
         notes.refusesWith = nil
         #expect(try await undo(server)["undone"] as? Bool == true)
         #expect(notes.notes.count == 1)

@@ -297,6 +297,12 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 - **WHEN** Notes answers `redo` with AppleScript error -1712
 - **THEN** the call returns the error, the undo depth is 1 and the redo depth is 0; `undo` then answers `undone: false`, changes nothing, and leaves an undo depth of 0
 
+##### Example: redo that Notes did not get
+
+- **GIVEN** a note `Older` made by `create_note`, and then an `update_note`, a `delete_note` or a `move_note` that was undone
+- **WHEN** `redo` ends in error -1728, -1743 or -600, or its script does not compile
+- **THEN** the error does not say that the change may have been made, nothing changes in Notes, the undo depth is 1 and the redo depth is 0, and `undo` reverts the older `create_note`
+
 #### Scenario: Move is undone
 
 - **WHEN** a note is moved and `undo` is called
@@ -455,7 +461,7 @@ When Notes answers an undo with an error, the tool SHALL NOT answer `undone: tru
 ##### Example: new note that Notes was not asked for
 
 - **GIVEN** a deleted note that was removed from Recently Deleted
-- **WHEN** `undo` is called twice, and the first time the request for the new note ends in error -1743 or -600
+- **WHEN** `undo` is called twice, and the first time the request for the new note ends in error -1743 or -600, or its script does not compile
 - **THEN** the first answer is that error, the second is `undone: true`, and there is one note
 
 ##### Example: note is made again with an empty id
