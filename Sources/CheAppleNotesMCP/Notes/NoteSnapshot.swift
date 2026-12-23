@@ -1,5 +1,19 @@
 import Foundation
 
+/// What a note contains, for a caller that may have to write it again.
+struct NoteContent {
+    let title: String
+    /// nil for a locked note.
+    let bodyHTML: String?
+
+    /// The names that the answers of the tools have for it.
+    var fields: [String: Any] {
+        var fields = ["captured_title": title]
+        fields["captured_body_html"] = bodyHTML
+        return fields
+    }
+}
+
 /// What a note was like just before a write, for undo.
 struct NoteSnapshot {
     let title: String
@@ -9,6 +23,8 @@ struct NoteSnapshot {
     let folderID: String?
     /// nil when Notes does not tell.
     let isInRecentlyDeleted: Bool?
+
+    var content: NoteContent { .init(title: title, bodyHTML: bodyHTML) }
 }
 
 /// Why an operation cannot be undone, in words for the caller.
@@ -16,7 +32,7 @@ struct UndoUnavailable: Error {
     let reason: String
     /// The captured title and body when they were not put back. The history no
     /// longer has them, so this is the last copy.
-    var content: (title: String, bodyHTML: String)?
+    var content: NoteContent?
 }
 
 /// What an undo did.
@@ -38,17 +54,13 @@ extension NotesScripting {
     /// that was just made, and undo must not put back a state that is older than
     /// the one before the write.
     func snapshot(of id: String) throws -> NoteSnapshot {
-        do {
-            let note = try getNoteFull(id: id)
-            return NoteSnapshot(
-                title: note.title,
-                bodyHTML: note.locked ? nil : note.bodyHTML,
-                folderID: note.folderID.isEmpty ? nil : note.folderID,
-                isInRecentlyDeleted: note.isInRecentlyDeleted
-            )
-        } catch {
-            throw UndoUnavailable(reason: "the note could not be read before the change: \(error.localizedDescription)")
-        }
+        let note = try getNoteFull(id: id)
+        return NoteSnapshot(
+            title: note.title,
+            bodyHTML: note.locked ? nil : note.bodyHTML,
+            folderID: note.folderID.isEmpty ? nil : note.folderID,
+            isInRecentlyDeleted: note.isInRecentlyDeleted
+        )
     }
 
     /// Revert one operation.
@@ -76,6 +88,11 @@ extension NotesScripting {
                 _ = try moveNote(id: id, toFolderID: fromFolderID)
             case .notCaptured(_, let reason):
                 throw UndoUnavailable(reason: reason)
+            case .outcomeUnknown(_, let old):
+                throw UndoUnavailable(
+                    reason: "Notes answered this change with an error, so it is not known whether it was made. undo changed nothing; look at the note. The next undo reverts the change before this one.",
+                    content: old
+                )
             }
             return .complete
         } catch let error as NotesController.ControllerError where error.isNoSuchObject {
@@ -102,7 +119,7 @@ extension NotesScripting {
             } catch let error as NotesController.ControllerError where error.isTimeout {
                 throw UndoUnavailable(
                     reason: "Notes did not answer in time while the note was made again; look in its folder before you make it yourself",
-                    content: (title, bodyHTML)
+                    content: .init(title: title, bodyHTML: bodyHTML)
                 )
             }
         }
@@ -111,10 +128,10 @@ extension NotesScripting {
 
 private extension UndoStack.Operation {
     /// The title and body from before the write, when both were captured.
-    var oldContent: (title: String, bodyHTML: String)? {
+    var oldContent: NoteContent? {
         switch self {
         case .update(_, let title, let bodyHTML?, _, _), .delete(_, let title, let bodyHTML?, _):
-            return (title, bodyHTML)
+            return .init(title: title, bodyHTML: bodyHTML)
         default:
             return nil
         }

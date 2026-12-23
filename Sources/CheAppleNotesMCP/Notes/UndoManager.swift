@@ -10,6 +10,8 @@ import Foundation
 /// - `move`   → invert = move back to the source folder, by folder id
 /// - `notCaptured` → cannot be inverted; it keeps its place in the history so
 ///   that undo says so instead of reverting an older operation
+/// - `outcomeUnknown` → Notes answered the write with an error, so it may or may
+///   not have been done; undo says so, and an older operation waits behind it
 ///
 /// The stack is process-local (no persistence). Restarting the server resets
 /// undo history.
@@ -22,6 +24,8 @@ final class UndoStack {
         case delete(id: String, title: String, bodyHTML: String?, folderID: String)
         case move(id: String, fromFolderID: String, toFolder: String, toAccount: String?)
         case notCaptured(description: String, reason: String)
+        /// `old` is what the note contained just before, when the write can lose it.
+        case outcomeUnknown(description: String, old: NoteContent?)
 
         var humanDescription: String {
             switch self {
@@ -30,6 +34,7 @@ final class UndoStack {
             case .delete(let id, _, _, _): return "deleted note \(id)"
             case .move(let id, _, let to, _): return "moved note \(id) to \(to)"
             case .notCaptured(let description, let reason): return "\(description) (undo not available: \(reason))"
+            case .outcomeUnknown(let description, _): return "\(description) (outcome not known: Notes answered with an error)"
             }
         }
     }

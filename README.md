@@ -202,6 +202,8 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 
 `update_note`, `delete_note` and `move_note` return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note, when the deleted note was already in Recently Deleted, and always with `--cli`, where every call is a process of its own. When `undo` cannot restore the old state it returns `undone: false` and a `reason`. If a note that was updated or deleted is gone by then, `captured_title` and `captured_body_html` hold what it contained, when that could be read.
 
+Notes can answer a change with an error, or too late, after it made the change. The error of `create_note`, `update_note`, `delete_note`, `move_note` and `redo` then says that the change may have been made, and `captured_title` and `captured_body_html` hold what an updated or deleted note contained just before, also with `--cli`. A locked note has only the title. The next `undo` stops at such a change: it changes nothing, answers `undone: false` with the same content, and only another `undo` reverts the change before it. When Notes says that the note or the folder does not exist, nothing was changed, and there is no such step.
+
 Tools that change notes, and `undo` and `redo`, run one at a time, also when a client sends several calls at once.
 
 Note tools accept the `id` from `list_notes`, `get_note` or `create_note`, and the note's `uuid` when SQLite is available. Right after a write, `get_note` can still return the old content for a moment, because Notes.app saves to its database with a delay.

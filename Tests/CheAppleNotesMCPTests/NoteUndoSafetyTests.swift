@@ -175,20 +175,22 @@ private struct ConcurrentClient: @unchecked Sendable {
     }
 
     // spectra-scenario: note-undo / Redo meets an error / redo does not answer in time
-    @Test func `A redo that fails leaves no step behind`() async throws {
+    @Test func `A redo whose outcome is not known is not passed over`() async throws {
         let server = await makeServer()
         let before = notes.notes
         for title in ["One", "Two"] { _ = try await update(server, ["title": .string(title)]) }
         for _ in 1...2 { _ = try await call(server, "undo") }
 
         notes.writeError = FakeNotes.timedOut
-        await #expect(throws: NotesController.ControllerError.self) { _ = try await call(server, "redo") }
+        await #expect(throws: OutcomeUnknown.self) { _ = try await call(server, "redo") }
         notes.writeError = nil
 
         let history = try await call(server, "undo_history")
-        #expect(history["undo_depth"] as? Int == 0)
+        #expect(history["undo_depth"] as? Int == 1)
         #expect(history["redo_depth"] as? Int == 0)
+        #expect(try await call(server, "undo")["undone"] as? Bool == false)
         #expect(notes.notes == before)
+        try await expectEmptyHistory(server)
     }
 
     // MARK: - Redo of a delete
