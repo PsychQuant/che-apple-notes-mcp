@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `match_mode`, `sort` and `range` with a value that is not one of their choices are errors that name the choices, over MCP and with `--cli`. `match_mode` `ALL` searched as `any`, and `sort` `ascending` sorted as `desc`. Only the text of the error is new for `range`. (#49)
 - `search_notes` refuses a list or an object among its `keywords`. It searched for the other ones only. (#49)
 - With `--cli`, JSON on the standard input whose `arguments` is not an object is an error. The tool ran as if it was called without arguments. (#74)
+- A `limit` below 0 is an error in `list_notes`, `list_notes_quick` and `search_notes`, over MCP and with `--cli`. With Full Disk Access it counted as no limit, so the answer had every note; without it, `list_notes` answered with none. (#86)
+- `delete_folder` refuses a folder that has another folder in it, and deletes nothing. It looked at the notes of the folder only, and what Notes does with a folder inside a deleted one, and with its notes, is not known. When Notes does not tell how many folders are inside, nothing is deleted either. (#89)
 
 ### Fixed
 
