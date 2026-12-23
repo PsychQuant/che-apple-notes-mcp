@@ -11,10 +11,13 @@ private final class NotesThatStop: FakeNotes {
     var stopsWith: Int?
     /// Notes answers every write with -1728 and changes nothing.
     var refusesWrites = false
+    /// Notes does every write, but does not tell the id of the note.
+    var hidesID = false
 
     private func run(_ script: String, on note: StoredNote) throws -> StoredNote {
         let stop = stopsWith.map { "error \"Can't get object.\" number \($0)" } ?? ""
         let refusal = refusesWrites ? "error \"Can't get object.\" number -1728" : ""
+        let noID = hidesID ? "error \"Can't get object.\" number -1728" : stop
         let source = """
         script store
             property body : \(AppleScriptEscape.quote(note.body))
@@ -35,7 +38,7 @@ private final class NotesThatStop: FakeNotes {
                 return me
             end makeNote
             on readID()
-                \(stop)
+                \(noID)
                 return "id"
             end readID
         end script
@@ -67,7 +70,8 @@ private final class NotesThatStop: FakeNotes {
             .replacingOccurrences(of: "set n to note id \"\(id)\"", with: "set n to store")
             .replacingOccurrences(of: "set body of n to (.*)", with: "store's writeBody($1)", options: .regularExpression)
             .replacingOccurrences(of: "set name of n to (.*)", with: "store's writeName($1)", options: .regularExpression)
-            .replacingOccurrences(of: "return id of n", with: "")
+            .replacingOccurrences(of: "return id of n", with: "store's readID()")
+            .replacingOccurrences(of: "return \"\(id)\"", with: "")
         notes[id] = try run(script, on: try #require(notes[id]))
         return try answer(id)
     }
@@ -138,6 +142,18 @@ private final class NotesThatStop: FakeNotes {
         #expect(notes.notes[TestStore.noteID]?.title == "Groceries")
 
         notes.stopsWith = nil
+        #expect(try await undo(server)["undone"] as? Bool == true)
+        #expect(notes.notes == before)
+    }
+
+    // spectra-scenario: note-undo / Write ends in an error / title alone, and Notes does not tell the id
+    @Test(arguments: ["New", "Groceries"])
+    func `An update of the title and its undo do not need the id from Notes`(title: String) async throws {
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        let before = notes.notes
+        notes.hidesID = true
+        _ = try await server.executeToolCall(name: "update_note", arguments: ["id": .string(TestStore.noteID), "title": .string(title)])
+        #expect(notes.notes[TestStore.noteID]?.title == title)
         #expect(try await undo(server)["undone"] as? Bool == true)
         #expect(notes.notes == before)
     }

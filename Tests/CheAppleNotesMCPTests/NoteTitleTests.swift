@@ -17,7 +17,7 @@ private final class NotesWithTitles: FakeNotes {
             .replacingOccurrences(of: "set n to note id \"\(id)\"", with: "set n to store")
             .replacingOccurrences(of: "set body of n to (.*)", with: "store's writeBody($1)", options: .regularExpression)
             .replacingOccurrences(of: "set name of n to (.*)", with: "store's writeName($1)", options: .regularExpression)
-            .replacingOccurrences(of: "return id of n", with: "return {body of n, name of n, (writes of n) as string}")
+            .replacingOccurrences(of: "return \"\(id)\"", with: "return {body of n, name of n, (writes of n) as string}")
         let old = try #require(notes[id])
         let store = """
         script store

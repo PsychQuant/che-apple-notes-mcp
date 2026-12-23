@@ -88,6 +88,8 @@ enum NoteScriptBuilder {
 
     /// The body goes first: writing it makes Notes take the title from the
     /// first line. Without a new title, the note keeps the one it has.
+    /// Does not ask for the id after the writes: when that fails, the script
+    /// fails although the note was updated.
     static func updateNote(id: String, newTitle: String?, newBodyHTML: String?) -> String {
         var lines = [
             "tell application \"Notes\"",
@@ -96,11 +98,11 @@ enum NoteScriptBuilder {
         ]
         if let html = newBodyHTML {
             lines.append("    set body of n to \(AppleScriptEscape.quote(html))")
-            lines += afterFirstChange(writeNewTitle + ["return id of n"])
+            lines += afterFirstChange(writeNewTitle)
         } else {
-            lines += writeNewTitle.map { "    " + $0 } + afterFirstChange(["return id of n"])
+            lines += writeNewTitle.map { "    " + $0 }
         }
-        return (lines + ["end tell"]).joined(separator: "\n")
+        return (lines + ["    return \(AppleScriptEscape.quote(id))", "end tell"]).joined(separator: "\n")
     }
 
     /// Error -1728 means that there is no such note or folder, so that nothing was
