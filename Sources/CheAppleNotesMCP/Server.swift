@@ -22,7 +22,7 @@ final class CheAppleNotesMCPServer {
     }()
 
     convenience init(keepsUndoHistory: Bool = true) async throws {
-        await self.init(store: NotesStore(), notes: NotesController(), keepsUndoHistory: keepsUndoHistory)
+        await self.init(store: NotesStore(accountsOutside: { try OlderNotesStore.accountNames(except: $0) }), notes: NotesController(), keepsUndoHistory: keepsUndoHistory)
     }
 
     /// Test-only constructor — lets unit tests inject a nil or pre-built
@@ -65,7 +65,7 @@ final class CheAppleNotesMCPServer {
             // Folders
             Tool(
                 name: "list_folders",
-                description: "List all note folders across all accounts. Returns hierarchy with account name, folder title, folder id, and whether folder is hidden.",
+                description: "List all note folders of the accounts in the Notes store. Returns hierarchy with account name, folder title, folder id, and whether folder is hidden. A second text names the accounts that Notes keeps outside the store (IMAP, Exchange). Without Full Disk Access Notes gives the list, and missing_fields names what it lacks.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -123,7 +123,7 @@ final class CheAppleNotesMCPServer {
             // Notes
             Tool(
                 name: "list_notes",
-                description: "List notes with optional filters (folder, account, pinned, locked, date range). Fast path via SQLite; falls back to AppleScript if Full Disk Access not granted.",
+                description: "List notes with optional filters (folder, account, pinned, locked, date range). Without Full Disk Access Notes gives the list: then only folder (default Notes), account and limit work, any other filter is an error, and missing_fields names what a note lacks. With it, a second text names the accounts that are not in the Notes store.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -146,7 +146,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "list_notes_quick",
-                description: "Common preset ranges: 'recent' (last 30d), 'today', 'this_week', 'pinned'.",
+                description: "Common preset ranges: 'recent' (last 30d), 'today', 'this_week', 'pinned'. A second text names the accounts that Notes keeps outside the store (IMAP, Exchange).",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -235,7 +235,7 @@ final class CheAppleNotesMCPServer {
             // Search
             Tool(
                 name: "search_notes",
-                description: "Search notes by keyword(s). Matches in title and snippet. Use match_mode='all' to require all keywords.",
+                description: "Search notes by keyword(s). Matches in title and snippet. Use match_mode='all' to require all keywords. A second text names the accounts that Notes keeps outside the store (IMAP, Exchange).",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -404,12 +404,32 @@ final class CheAppleNotesMCPServer {
         }
     }
 
-    private func handleToolCall(name: String, arguments: [String: Value]) async -> CallTool.Result {
+    func handleToolCall(name: String, arguments: [String: Value]) async -> CallTool.Result {
         do {
             let result = try await executeToolCall(name: name, arguments: arguments)
-            return CallTool.Result(content: [.text(result)])
+            return CallTool.Result(content: [.text(result)] + (notice(after: name, arguments: arguments).map { [.text($0)] } ?? []))
         } catch {
             return CallTool.Result(content: [.text("Error: \(error.localizedDescription)")], isError: true)
+        }
+    }
+
+    /// What the list that a tool just gave from the store does not have. It is not
+    /// a part of the list, whose form is as it was.
+    func notice(after tool: String, arguments: [String: Value]) -> String? {
+        guard ["list_folders", "list_notes", "list_notes_quick", "search_notes"].contains(tool),
+              arguments["folder_id"]?.stringValue == nil, (try? store.reader()) != nil else { return nil }
+        return accountsNotRead(for: arguments["account"]?.stringValue)
+    }
+
+    /// Notes has some accounts outside the store. Asking Notes for their folders
+    /// would make every list wait for it, so an answer names the accounts.
+    private func accountsNotRead(for account: String?) -> String? {
+        do {
+            let names = try store.accountsOutside(Set(store.reader()?.listAccounts().map(\.identifier) ?? []))
+            guard !names.isEmpty, account.map(names.contains) ?? true else { return nil }
+            return "Notes keeps other accounts outside the store that this server reads, and this answer has no folders and no notes of them: \(names.joined(separator: ", "))."
+        } catch {
+            return "Notes can have accounts that are not in the store that this server reads, and it could not be checked: \(error.localizedDescription)"
         }
     }
 
@@ -488,7 +508,8 @@ final class CheAppleNotesMCPServer {
                 "title": row.folderName,
                 "account_name": row.accountName,
                 "shared": row.shared,
-                "source": "applescript"
+                "source": "applescript",
+                "missing_fields": ["is_hidden", "parent_pk", "sort_order"]
             ]
         }
         return jsonify(dicts)
@@ -546,7 +567,8 @@ final class CheAppleNotesMCPServer {
                 // Without a folder there is no filter, and the answer would have the notes of every folder.
                 guard !matches.isEmpty else {
                     let account = options.accountName.map { " in the account \"\($0)\"" } ?? ""
-                    throw NotesServerError.invalidArgument("There is no folder named \"\(folderName)\"\(account).")
+                    let notRead = accountsNotRead(for: options.accountName).map { " " + $0 } ?? ""
+                    throw NotesServerError.invalidArgument("There is no folder named \"\(folderName)\"\(account).\(notRead)")
                 }
                 options.folderPKs = matches.map(\.pk)
             }
@@ -557,26 +579,40 @@ final class CheAppleNotesMCPServer {
             return jsonify(notes.map(noteToDict))
         }
 
-        // AppleScript fallback — refuse to silently drop the shared filter.
-        if options.sharedOnly != nil {
-            throw NotesServerError.featureRequiresSQLite("list_notes shared filter")
+        // The list from Notes cannot honour these. Without them it would answer a wider question.
+        for name in Self.needsStore where args[name] != nil && args[name] != .null {
+            throw NotesServerError.featureRequiresSQLite("list_notes \(name) filter")
         }
-        // AppleScript fallback (limited — needs folder name)
+        if options.includeBody { throw NotesServerError.featureRequiresSQLite("list_notes include_body") }
         let folder = args["folder"]?.stringValue ?? "Notes"
         let rows = try applescript.listNotesInFolder(
             folder, account: options.accountName, limit: options.limit
         )
         return jsonify(rows.map { row -> [String: Any] in
-            [
-                "id": row.id,
-                "title": row.title,
-                "folder": folder,
-                "creation_date": row.creationDate,
-                "modification_date": row.modificationDate,
-                "shared": row.shared,
-                "source": "applescript"
-            ]
+            fromNotes(
+                ["id": row.id, "title": row.title, "folder": folder, "shared": row.shared],
+                created: row.creationDate, modified: row.modificationDate,
+                missing: ["account", "locked", "pinned", "snippet", "uuid"]
+            )
         })
+    }
+
+    /// The arguments of `list_notes` that only the store can honour, and `include_body`.
+    private static let needsStore = [
+        "folder_id", "pinned", "locked", "created_after", "created_before", "modified_after", "modified_before", "shared", "sort"
+    ]
+
+    /// A note that Notes gave, with the names that `noteToDict` has for its fields and
+    /// a list of those that an answer from the store has and this one does not.
+    private func fromNotes(_ fields: [String: Any], created: Date?, modified: Date?, missing: [String]) -> [String: Any] {
+        var dict = fields
+        var missing = missing
+        for (name, date) in [("created_at", created), ("modified_at", modified)] {
+            if let date { dict[name] = time(date) } else { missing.append(name) }
+        }
+        dict["source"] = "applescript"
+        dict["missing_fields"] = missing.sorted()
+        return dict
     }
 
     private func handleListNotesQuick(_ args: [String: Value]) throws -> String {
@@ -624,17 +660,13 @@ final class CheAppleNotesMCPServer {
         }
         // AppleScript fallback — fetch title + metadata + body in one roundtrip.
         let full = try applescript.getNoteFull(id: id)
-        var result: [String: Any] = [
-            "id": id,
-            "title": full.title,
-            "folder": full.folderName,
-            "account": full.accountName,
-            "created_at": full.creationDate,
-            "modified_at": full.modificationDate,
-            "shared": full.shared,
-            "locked": full.locked,
-            "source": "applescript"
-        ]
+        var result = fromNotes(
+            [
+                "id": id, "title": full.title, "folder": full.folderName, "account": full.accountName,
+                "shared": full.shared, "locked": full.locked
+            ],
+            created: full.creationDate, modified: full.modificationDate, missing: ["pinned", "snippet", "uuid"]
+        )
         if !full.locked {
             result["body_html"] = full.bodyHTML
             result["body_text"] = BodyHTMLRenderer.htmlToPlaintext(full.bodyHTML)

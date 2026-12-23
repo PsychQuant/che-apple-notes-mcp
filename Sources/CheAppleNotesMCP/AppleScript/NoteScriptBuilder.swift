@@ -22,10 +22,7 @@ enum NoteScriptBuilder {
             repeat with a in accounts
                 set aname to name of a
                 repeat with f in folders of a
-                    set fname to name of f
-                    set fid to id of f
-                    set fshared to (shared of f) as string
-                    set end of out to aname & "\t" & fname & "\t" & fid & "\t" & fshared
+                    set end of out to {aname, name of f, id of f, shared of f}
                 end repeat
             end repeat
             return out
@@ -196,7 +193,7 @@ enum NoteScriptBuilder {
             set out to {}
             repeat with f in found
                 repeat with n in notes of f\(limitClause)
-                    set end of out to (id of n) & "\t" & (name of n) & "\t" & ((creation date of n) as string) & "\t" & ((modification date of n) as string) & "\t" & ((shared of n) as string)
+                    set end of out to {id of n, name of n, creation date of n, modification date of n, shared of n}
                 end repeat
             end repeat
             return out
@@ -291,9 +288,9 @@ enum NoteScriptBuilder {
         """
     }
 
-    /// Single-roundtrip metadata + body fetch. Returns a list of text items, not
-    /// tab-separated text, because a body can contain a tab: title, body_html,
-    /// creation_date, modification_date, folder_name, account_name, shared,
+    /// Single-roundtrip metadata + body fetch. Returns a list, not tab-separated
+    /// text, because a body can contain a tab: title, body_html,
+    /// creation_date, modification_date (dates), folder_name, account_name, shared,
     /// folder_id, locked, folder_is_top_level (empty when not known).
     ///
     /// The container of a note in a nested folder is a folder whose container is
@@ -332,7 +329,7 @@ enum NoteScriptBuilder {
                 end repeat
                 set accountName to name of a
             end try
-            return {name of p, noteBody, (creation date of p) as string, (modification date of p) as string, folderName, accountName, (shared of p) as string, folderID, isLocked as string, isTopLevel}
+            return {name of p, noteBody, creation date of p, modification date of p, folderName, accountName, (shared of p) as string, folderID, isLocked as string, isTopLevel}
         end tell
         """
     }

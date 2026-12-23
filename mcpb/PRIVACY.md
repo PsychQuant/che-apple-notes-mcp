@@ -1,6 +1,6 @@
 # Privacy Policy for che-apple-notes-mcp
 
-**Last Updated: April 21, 2026**
+**Last Updated: December 24, 2026**
 
 ## Overview
 
@@ -21,6 +21,7 @@ This extension accesses the following data on your Mac:
 | Path | What it reads | Permission |
 |------|---------------|------------|
 | SQLite direct | `~/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite` | Full Disk Access (optional, for fast reads) |
+| SQLite direct | `~/Library/Containers/com.apple.Notes/Data/Library/Notes/NotesV<number>.storedata`, only the accounts: their names, kinds and identifiers, and whether they are on or were moved. An answer has only the names | Full Disk Access (the same) |
 | AppleScript | Notes.app live state via automation | Automation permission for Notes.app |
 
 ## Data Processing
@@ -32,7 +33,7 @@ This extension accesses the following data on your Mac:
 
 ### How Data Flows
 1. Claude sends a request to the local MCP server (e.g., "search notes for 'meeting'")
-2. The MCP server queries either the local SQLite file or dispatches AppleScript to Notes.app
+2. The MCP server queries the local SQLite files or dispatches AppleScript to Notes.app
 3. Results are returned to Claude through the local MCP protocol
 4. Data never leaves your computer
 
@@ -45,7 +46,7 @@ On first use, macOS will request permission for this extension to access:
 | Automation → Notes.app | Create, update, delete, move notes; read fallback when FDA not granted | First call to a write tool, or `--setup` |
 | Full Disk Access (optional) | Direct SQLite read for fast listing and search | User must add the binary manually via System Settings; not auto-prompted |
 
-Without Full Disk Access, read operations transparently fall back to AppleScript (same result, slower).
+Without Full Disk Access, `list_folders`, `list_notes` and `get_note` ask Notes.app with AppleScript. That is slower, and some filters and fields are not available.
 
 ## Locked Notes
 

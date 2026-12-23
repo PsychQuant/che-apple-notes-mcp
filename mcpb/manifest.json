@@ -28,7 +28,7 @@
     }
   },
   "tools": [
-    { "name": "list_folders", "description": "List all note folders across all accounts (iCloud / On My Mac)" },
+    { "name": "list_folders", "description": "List the note folders of all accounts in the Notes store (iCloud / On My Mac), and name the accounts outside it" },
     { "name": "create_folder", "description": "Create a new folder in a specific account" },
     { "name": "update_folder", "description": "Rename a folder" },
     { "name": "delete_folder", "description": "Delete an empty folder. A folder with notes or with another folder in it is refused" },

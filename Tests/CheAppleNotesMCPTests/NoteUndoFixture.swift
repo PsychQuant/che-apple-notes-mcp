@@ -23,13 +23,13 @@ enum TestStore {
     static let inboxID = "x-coredata://STORE-1/ICFolder/p2"
     static let archiveID = "x-coredata://STORE-1/ICFolder/p4"
 
-    static func makeReader(in directory: TemporaryDirectory, storeUUID: String? = "STORE-1") throws -> NotesStoreReader {
+    static func makeReader(in directory: TemporaryDirectory, storeUUID: String? = "STORE-1", dated: Bool = false) throws -> NotesStoreReader {
         let url = directory.url.appendingPathComponent("NoteStore.sqlite")
-        try build(at: url, storeUUID: storeUUID)
+        try build(at: url, storeUUID: storeUUID, dated: dated)
         return try NotesStoreReader(at: url)
     }
 
-    private static func build(at url: URL, storeUUID: String?) throws {
+    private static func build(at url: URL, storeUUID: String?, dated: Bool) throws {
         var db: OpaquePointer?
         try #require(sqlite3_open(url.path, &db) == SQLITE_OK)
         defer { sqlite3_close(db) }
@@ -68,6 +68,11 @@ enum TestStore {
             """,
             "INSERT INTO ZICINVITATION (Z_PK, ZROOTOBJECT, ZTITLE) VALUES (1, 3, 'Groceries')"
         ]
+        if dated {
+            statements.append("UPDATE ZICCLOUDSYNCINGOBJECT SET ZCREATIONDATE1 = 1000, ZMODIFICATIONDATE1 = 2000 WHERE Z_PK = 3")
+            statements.append("ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZPARENT INTEGER")
+            statements.append("ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZSORTORDER INTEGER")
+        }
         if let storeUUID {
             statements.append("CREATE TABLE Z_METADATA (Z_VERSION INTEGER PRIMARY KEY, Z_UUID VARCHAR, Z_PLIST BLOB)")
             statements.append("INSERT INTO Z_METADATA (Z_VERSION, Z_UUID) VALUES (1, '\(storeUUID)')")
@@ -222,7 +227,7 @@ class FakeNotes: NotesScripting {
         let note = try note(id)
         defer { afterRead?() }
         return .init(
-            title: note.title, bodyHTML: note.body, creationDate: "", modificationDate: "",
+            title: note.title, bodyHTML: note.body, creationDate: nil, modificationDate: nil,
             folderName: hidesFolder ? "" : folders[note.folderID] ?? "", accountName: "Home", shared: false,
             folderID: hidesFolder ? "" : note.folderID, locked: note.locked,
             folderIsTopLevel: hidesFolder ? nil : note.folderID != Self.nestedID

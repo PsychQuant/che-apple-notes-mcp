@@ -51,7 +51,7 @@ The store marks a hidden folder in the column `ZISHIDDENNOTECONTAINER` of `ZICCL
 ---
 ### Requirement: A folder name that matches no folder SHALL be refused
 
-`list_notes` with `folder` looks the folder up by its name, among the folders of `account` if that is given. When there is no such folder, the answer SHALL be an error with the name of the folder, and the name of the account if one was given. It SHALL NOT be a list of notes: notes of other folders would look like the notes of that folder, and an empty list would look like a folder without notes. A `folder`, `folder_id` or `account` that is a list or an object is refused too (specification `mcp-arguments`), so the filter is not left out. When the server reads the store and `folder_id` is given, that id counts, and a `folder` that is text SHALL NOT be used to find the folder.
+`list_notes` with `folder` looks the folder up by its name, among the folders of `account` if that is given. When there is no such folder, the answer SHALL be an error with the name of the folder, and the name of the account if one was given. After it come the accounts that the store does not have, if there are any (requirement "An answer SHALL name the accounts that the store does not have"). It SHALL NOT be a list of notes: notes of other folders would look like the notes of that folder, and an empty list would look like a folder without notes. A `folder`, `folder_id` or `account` that is a list or an object is refused too (specification `mcp-arguments`), so the filter is not left out. When the server reads the store and `folder_id` is given, that id counts, and a `folder` that is text SHALL NOT be used to find the folder.
 
 #### Scenario: No folder has the name
 
@@ -217,7 +217,7 @@ A client can send a call before the one before it is answered. When calls that r
 ---
 ### Requirement: A date filter that cannot be read SHALL be refused
 
-`created_after`, `created_before`, `modified_after` and `modified_before` of `list_notes` take a date with a time and a time zone, in the form in which the read tools give `created_at` and `modified_at`, for example `2030-01-01T00:00:00Z`. When one of them is given and the `ISO8601DateFormatter` of macOS does not read it in that form, the answer SHALL be an error with the name of the argument and with a date in the right form. It SHALL NOT be a list of notes: without the filter it would have the notes of every date. A date without a time is refused too, because it does not tell the time zone, or whether that day belongs to the range. So is one with a fraction of a second. A text that the formatter reads counts as the date that it reads. A value that is refused before, because it is not text or looks like data (specification `mcp-arguments`), has the error of that check. An argument that is null counts as not given.
+`created_after`, `created_before`, `modified_after` and `modified_before` of `list_notes` take a date with a time and a time zone, for example `2030-01-01T00:00:00Z`. This is the form in which the read tools give `created_at` and `modified_at`, also when the date comes from Notes. When one of them is given and the `ISO8601DateFormatter` of macOS does not read it in that form, the answer SHALL be an error with the name of the argument and with a date in the right form. It SHALL NOT be a list of notes: without the filter it would have the notes of every date. A date without a time is refused too, because it does not tell the time zone, or whether that day belongs to the range. So is one with a fraction of a second. A text that the formatter reads counts as the date that it reads. A value that is refused before, because it is not text or looks like data (specification `mcp-arguments`), has the error of that check. An argument that is null counts as not given.
 
 #### Scenario: Date cannot be read
 
@@ -428,3 +428,136 @@ The server SHALL open the store when a call first needs it, and keep it open. Wh
 - **GIVEN** the same script
 - **WHEN** the notes or the folders of the folder cannot be read, or are a missing value
 - **THEN** each call is an error, and the folder is not deleted
+
+---
+### Requirement: An answer from Notes SHALL refuse what it cannot honour and name what it lacks
+
+When the server has no store, `list_folders`, `list_notes` and `get_note` ask Notes. Notes can narrow `list_notes` by `folder`, `account` and `limit` only. Any of `folder_id`, `pinned`, `locked`, `created_after`, `created_before`, `modified_after`, `modified_before`, `shared` and `sort`, and `include_body` with the value true, SHALL be an error that names the argument and Full Disk Access, and Notes SHALL NOT be asked. `include_body` with the value false asks for nothing, and null counts as not given.
+
+A folder or note that Notes gives, also one that `get_note` does not find in a store, SHALL have the fields of an answer from the store under the same names. The names of the fields that it does not have SHALL be in the list `missing_fields`, and `source` SHALL be `applescript`. The body is not one of them: it is not there when it was not asked for, or when the note is locked.
+
+#### Scenario: Filter needs the store
+
+- **WHEN** the server has no store, and `list_notes` is called with an argument that Notes cannot honour
+- **THEN** the answer is an error that names the argument, and not a list that is wider than what was asked for
+
+##### Example: each argument without the store
+
+- **GIVEN** a server without a store
+- **WHEN** `list_notes` is called with `folder` `Inbox` and one of the ten arguments, and in other calls with `include_body` false, with `pinned` and `sort` null, and with `account` and `limit`
+- **THEN** each of the ten is an error that begins with `Feature 'list_notes ` and the name of the argument, and Notes is asked for the other three only
+
+#### Scenario: Answer comes from Notes
+
+- **WHEN** the answer of `list_folders`, `list_notes` or `get_note` comes from Notes
+- **THEN** its fields have the names that they have in an answer from the store, and those that are missing are listed
+
+##### Example: same names as from the store
+
+- **GIVEN** a server without a store, and one with the test store
+- **WHEN** `list_folders`, `list_notes` and `get_note` are called on both
+- **THEN** the fields of the first answer and its `missing_fields` together are the fields of the second one, and no field is in both
+
+| Tool | `missing_fields` |
+| ---- | ---------------- |
+| `list_folders` | `is_hidden`, `parent_pk`, `sort_order` |
+| `list_notes` | `account`, `locked`, `pinned`, `snippet`, `uuid` |
+| `get_note` | `pinned`, `snippet`, `uuid` |
+
+##### Example: date that Notes does not tell
+
+- **GIVEN** a server without a store, and a note whose creation date Notes gives as a missing value
+- **WHEN** `list_notes` is called
+- **THEN** the note has `modified_at` and no `created_at`, and `created_at` is in `missing_fields`
+
+---
+### Requirement: A list from Notes SHALL have every row that Notes gives
+
+Notes gives the folders and the notes as rows with several fields. A name can have any character, so the fields SHALL arrive as a list and not as one text with a character between them. When a row does not have its fields, or its name or id is not text, the answer SHALL be an error that says so. The row SHALL NOT be left out, because a list without it looks as if Notes did not have it.
+
+#### Scenario: Row of a list comes from Notes
+
+- **WHEN** the server has no store, and `list_folders` or `list_notes` is called
+- **THEN** the answer has every row, or it is an error
+
+##### Example: name with a tab
+
+- **GIVEN** a server without a store, and a stand-in for Notes that gives two notes, one with a tab in its title, and a folder with a tab in its name and in that of its account
+- **WHEN** `list_notes` and `list_folders` are called
+- **THEN** both notes and the folder are in the answers, with their tabs
+
+##### Example: row that cannot be read
+
+- **GIVEN** a stand-in for Notes that gives a row with too few fields, one that is no list, or one whose id is a missing value, next to a row that can be read or alone
+- **WHEN** `list_notes` or `list_folders` is called
+- **THEN** the answer is an error with `a row of the list cannot be read`
+
+---
+### Requirement: A date from Notes SHALL have the form of a date from the store
+
+`created_at` and `modified_at` SHALL have one form, `2030-01-01T00:00:00Z`, in every answer, also in one of `list_notes` or `get_note` that comes from Notes. The language and the date format of the system SHALL NOT change it. So each of these dates can be a date filter of `list_notes`.
+
+#### Scenario: Date comes from Notes
+
+- **WHEN** `list_notes` or `get_note` gives a note that it has from Notes
+- **THEN** its dates have the form that the date filters take
+
+##### Example: form of the date
+
+- **GIVEN** a server without a store, and a note that was made and changed on 2030-01-02 at 03:04:05 in the time zone of the Mac
+- **WHEN** `list_notes` and `get_note` are called, and `list_notes` on a server with a store with one of their dates as `created_after`
+- **THEN** the dates are the same moment in UTC, which is `2030-01-01T19:04:05Z` on a Mac at UTC+8, and the filter takes it
+
+---
+### Requirement: An answer SHALL name the accounts that the store does not have
+
+Notes keeps some accounts, for example those of the kinds IMAP and Exchange, in an older store, `NotesV<number>.storedata` in its own container. Their folders and notes are not in the store that the server reads. When `list_folders`, `list_notes`, `list_notes_quick` or `search_notes` answers from the store, a second text after the list SHALL say so and name these accounts. The list SHALL have the form and the items that it has without them. With `--cli`, the text goes to the standard error, so the standard output has the list only. The error for an unknown `folder` of `list_notes` SHALL end with the same sentence.
+
+The names come from the older store with the highest number, which is read only, and Notes is not asked, so no list waits for it. The account that is only on this Mac and accounts that are turned off are left out, because Notes does not list them. The older store can keep the row of an account that Notes moved. An account SHALL be left out when Notes marks it there as moved, or when it has an identifier that an account of the store has too, and for no other reason but the two above. The identifier is the one of the account in the system, the only one that the older store has. The names are not compared: the two stores can have different ones for one account, and two accounts can have the same one. So the text says that it is about other accounts than those of the store. The text SHALL NOT be there when there is no such account, when the call has a `folder_id`, or when its `account` is another one. When the older store cannot be read, the text SHALL say that and give the reason. An answer from Notes has the folders of these accounts and needs no such text.
+
+#### Scenario: Accounts are outside the store
+
+- **WHEN** Notes has accounts that the store does not have, and a tool answers from the store
+- **THEN** the caller is told which accounts are missing
+
+##### Example: answers that name them
+
+- **GIVEN** the folder store, and an older store with the accounts `Office` and `me@example.com`
+- **WHEN** `list_folders`, `list_notes`, `list_notes_quick` and `search_notes` are called without an account, and `list_folders` and `list_notes` with the `account` `Office` or `me@example.com`
+- **THEN** each list has neither of the names, and the second text is `Notes keeps other accounts outside the store that this server reads, and this answer has no folders and no notes of them: Office, me@example.com.`
+
+##### Example: answers that do not need them
+
+- **GIVEN** the same stores, and a server without a store
+- **WHEN** `list_folders` and `list_notes` are called with the `account` `Home`, `list_notes` with a `folder_id`, `get_note`, `undo_history`, and `list_folders` without the store
+- **THEN** none of these answers has the second text
+
+##### Example: folder that is not in the store
+
+- **GIVEN** the same stores
+- **WHEN** `list_notes` is called with `folder` `Inbx`, with `folder` `Notes` and `account` `Office`, and with `folder` `Inbx` and `account` `Home`
+- **THEN** the first two errors end with that sentence, and the third is `There is no folder named "Inbx" in the account "Home".`
+
+##### Example: older store that cannot be read
+
+- **GIVEN** an older store that is locked
+- **WHEN** `list_folders` is called
+- **THEN** the list is there, and the second text says that it could not be checked and has `SQL step failed (code 5): database is locked`
+
+##### Example: account that both stores have
+
+- **GIVEN** the folder store with the account `Home`, whose identifier is `ACCT-1`, and an older store with the account `Home (mail)` with the identifier `acct-1`, and `Moved`, which is marked as moved; and the same with two more accounts, `Office` and another `Home`, which have other identifiers
+- **WHEN** `list_folders` is called
+- **THEN** the first list has no second text, and the second text of the other one names `Home` and `Office`
+
+##### Example: which accounts are left out
+
+- **GIVEN** an older store with one account `Home` that has no mark, or the mark 0 or 1 for a moved account, and no identifier, an empty one, `ACCT-1` or `ACCT-2`; and a store with no account, one without an identifier, `ACCT-1`, or both of these
+- **WHEN** the names are read for each combination
+- **THEN** `Home` is left out when the mark is 1, or when its identifier is `ACCT-1` and the store has that one, and in no other case
+
+##### Example: accounts of the older store
+
+- **GIVEN** a folder that does not exist, an empty one, and one with `NotesV7.storedata` and `NotesV10.storedata`, the second one with an IMAP account without a description, an Exchange account with one, the local account, an account that is turned off, one with a mail address only, and one without any name
+- **WHEN** the names are read
+- **THEN** the first two have none, the third has those of `NotesV10.storedata` without the local one and the one that is turned off, with the description, else the full name, else the mail address, else `(unnamed)`, and a file that is no database is an error
