@@ -80,6 +80,19 @@ private final class NotesWithTitles: FakeNotes {
         #expect(states == [updated, before, updated])
     }
 
+    // spectra-scenario: note-undo / Body is replaced / title changed before redo
+    @Test func redoOfABodyKeepsTheTitleThatTheNoteHasNow() async throws {
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await server.executeToolCall(
+            name: "update_note", arguments: ["id": .string(TestStore.noteID), "body_html": "<div>bread</div>"]
+        )
+        _ = try await server.executeToolCall(name: "undo", arguments: [:])
+        notes.notes[TestStore.noteID]?.title = "Edited"
+        _ = try await server.executeToolCall(name: "redo", arguments: [:])
+        #expect(note?.title == "Edited")
+        #expect(note?.body == "<div>bread</div>")
+    }
+
     @Test func anUpdateOfTheTitleAloneKeepsTheBody() async throws {
         let before = try #require(note)
         let states = try await update(["title": "Shopping"])

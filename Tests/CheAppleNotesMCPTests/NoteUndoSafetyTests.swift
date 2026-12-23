@@ -264,7 +264,31 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(notes.notes[id]?.folderID == FakeNotes.trashID)
     }
 
-    enum LookResult: CaseIterable { case inRecentlyDeleted, folderNotTold, readFails }
+    @Test func `Redo deletes a note in a folder inside another one that is named Recently Deleted`() async throws {
+        let server = await makeServer()
+        try await undoDelete(server)
+        notes.notes[TestStore.noteID]?.folderID = FakeNotes.nestedID
+
+        #expect(try await call(server, "redo")["redone"] as? Bool == true)
+        #expect(notes.notes[TestStore.noteID]?.folderID == FakeNotes.trashID)
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(notes.notes[TestStore.noteID]?.folderID == FakeNotes.nestedID)
+    }
+
+    /// The script that deletes looks again, so a wrong answer here would not be seen in what a tool does.
+    @Test(arguments: [
+        ("Recently Deleted", true, true), ("Recently Deleted", false, false), ("Recently Deleted", nil, nil),
+        ("Inbox", true, false), ("Inbox", nil, false), ("", nil, nil),
+    ] as [(String, Bool?, Bool?)])
+    func `A note is in Recently Deleted only when Notes says what the folder is in`(folder: String, isTopLevel: Bool?, expected: Bool?) {
+        let note = NotesController.ASNoteFull(
+            title: "", bodyHTML: "", creationDate: nil, modificationDate: nil, folderName: folder, accountName: "", shared: false,
+            folderID: "", locked: false, folderIsTopLevel: isTopLevel
+        )
+        #expect(note.isInRecentlyDeleted == expected)
+    }
+
+    enum LookResult: CaseIterable { case inRecentlyDeleted, lockedInRecentlyDeleted, folderNotTold, levelNotTold, readFails }
 
     /// The note is in Recently Deleted each time, so a delete that gets through loses it.
     @Test(arguments: LookResult.allCases)
@@ -275,13 +299,16 @@ private struct ConcurrentClient: @unchecked Sendable {
         _ = try await call(server, "update_note", ["id": .string(try #require(created["id"] as? String)), "title": .string("Later")])
         for _ in 1...2 { #expect(try await call(server, "undo")["undone"] as? Bool == true) }
         notes.notes[TestStore.noteID]?.folderID = FakeNotes.trashID
-        let (writes, before) = (notes.writes, notes.notes)
+        let writes = notes.writes
 
         switch look {
         case .inRecentlyDeleted: break
+        case .lockedInRecentlyDeleted: notes.notes[TestStore.noteID]?.locked = true
         case .folderNotTold: notes.hidesFolder = true
+        case .levelNotTold: notes.hidesLevel = true
         case .readFails: notes.readError = FakeNotes.timedOut
         }
+        let before = notes.notes
         if look == .readFails {
             await #expect(throws: NotesController.ControllerError.self) { _ = try await call(server, "redo") }
         } else {
@@ -356,6 +383,7 @@ private struct ConcurrentClient: @unchecked Sendable {
 
         let undone = try await call(server, "undo")
         #expect(undone["undone"] as? Bool == false)
+        #expect((undone["reason"] as? String)?.contains("no longer exists") == true)
         #expect(undone["captured_title"] as? String == "Groceries")
         #expect(undone["captured_body_html"] as? String == "<div>Groceries</div><div>milk</div>")
     }

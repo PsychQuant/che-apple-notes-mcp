@@ -110,6 +110,8 @@ class FakeNotes: NotesScripting {
     var folders = [TestStore.inboxID: "Inbox", TestStore.archiveID: "Archive", FakeNotes.trashID: "Recently Deleted", FakeNotes.nestedID: "Recently Deleted"]
     /// Notes answers, but does not tell the folder of a note.
     var hidesFolder = false
+    /// Notes tells the name of the folder, but not what the folder is in.
+    var hidesLevel = false
 
     /// Every id handed over by a write tool or by undo, in order.
     private(set) var writes: [String] = []
@@ -179,7 +181,7 @@ class FakeNotes: NotesScripting {
     func deleteNoteOutsideRecentlyDeleted(id: String) throws -> NotesController.DeleteOutcome {
         if let readError { return .notAsked(readError) }
         guard let folderID = notes[id]?.folderID else { return .notAsked(Self.noSuchObject) }
-        if hidesFolder { return .folderNotTold }
+        if hidesFolder || hidesLevel && folders[folderID] == "Recently Deleted" { return .folderNotTold }
         if folderID == Self.trashID { return .alreadyInRecentlyDeleted }
         try deleteNote(id: id)
         return .deleted
@@ -230,7 +232,7 @@ class FakeNotes: NotesScripting {
             title: note.title, bodyHTML: note.body, creationDate: nil, modificationDate: nil,
             folderName: hidesFolder ? "" : folders[note.folderID] ?? "", accountName: "Home", shared: false,
             folderID: hidesFolder ? "" : note.folderID, locked: note.locked,
-            folderIsTopLevel: hidesFolder ? nil : note.folderID != Self.nestedID
+            folderIsTopLevel: hidesFolder || hidesLevel ? nil : note.folderID != Self.nestedID
         )
     }
 

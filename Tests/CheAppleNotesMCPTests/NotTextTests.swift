@@ -41,9 +41,31 @@ import Testing
         await expectRefused("body_text", tool, arguments)
     }
 
+    /// Written down here, because a list that comes from the schema does not show what the schema lacks.
+    private static let textArguments: [String: Set<String>] = [
+        "list_folders": ["account"], "create_folder": ["title", "account"], "update_folder": ["id", "title"], "delete_folder": ["id"],
+        "list_notes": ["folder", "folder_id", "account", "created_after", "created_before", "modified_after", "modified_before", "sort"],
+        "list_notes_quick": ["range"], "get_note": ["id"], "search_notes": ["keyword", "match_mode"],
+        "create_note": ["title", "body_text", "body_html", "folder", "account"], "update_note": ["id", "title", "body_text", "body_html"],
+        "delete_note": ["id"], "move_note": ["id", "folder", "account"],
+        "create_notes_batch": [], "move_notes_batch": ["folder", "account"], "delete_notes_batch": [],
+        "get_share_metadata": ["identifier"], "prepare_share_note": ["id"], "prepare_share_folder": ["id"],
+        "undo": [], "redo": [], "undo_history": [],
+    ]
+
+    // spectra-scenario: mcp-arguments / Entry of a batch has a list or an object / entry in the JSON of an option
+    @Test func `An entry in the JSON of an option is checked too`() async throws {
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        let entries = #"[{"title": "A"}, {"title": "B", "body_text": ["a", "b"]}]"#
+        let input = try CLIRunner.parseOptions(["CheAppleNotesMCP", "--cli", "create_notes_batch", "--notes", entries], for: server)
+        await expectRefused("notes[1].body_text", input.tool, input.arguments)
+    }
+
     // spectra-scenario: mcp-arguments / Text argument is a list or an object / every text argument of every tool
     @Test func `Every text argument of every tool is checked`() async {
         let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        let found = Dictionary(uniqueKeysWithValues: server.tools.map { ($0.name, server.textArguments(of: $0.name)) })
+        #expect(found == Self.textArguments)
         for tool in server.tools {
             for name in server.textArguments(of: tool.name) {
                 for value in Self.notText {
