@@ -111,6 +111,23 @@ private final class NotesThatStop: FakeNotes {
     }
 }
 
+/// Notes says that a note is gone, and is not asked for the new one.
+private final class NotesThatRefuseANewNote: FakeNotes {
+    var refusesWith: Int?
+    override func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
+        if let refusesWith { throw NotesController.ControllerError.executionFailed(number: refusesWith, message: "No.") }
+        return try super.recreateNote(title: title, bodyHTML: bodyHTML, folderID: folderID)
+    }
+}
+
+/// Notes makes a note again and answers with an empty text.
+private final class NotesThatGiveNoID: FakeNotes {
+    override func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
+        try NotesController { _ in NSAppleEventDescriptor(string: "") }
+            .recreateNote(title: title, bodyHTML: bodyHTML, folderID: folderID)
+    }
+}
+
 /// A write can stop after a part of it was done.
 @Suite struct PartialWriteTests {
     private let notes = NotesThatStop()
@@ -128,7 +145,7 @@ private final class NotesThatStop: FakeNotes {
     }
 
     // spectra-scenario: note-undo / Write ends in an error / stops between the body and the title
-    @Test(arguments: [-1712, -1728], [true, false])
+    @Test(arguments: [-1712, -1728, -600, -1743], [true, false])
     func `An update that stops after the body gives the old content back`(number: Int, keepsUndoHistory: Bool) async throws {
         let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes, keepsUndoHistory: keepsUndoHistory)
         _ = try await server.executeToolCall(name: "create_note", arguments: ["title": "Older"])
@@ -183,7 +200,7 @@ private final class NotesThatStop: FakeNotes {
     @Test(arguments: [
         ("create_note", ["title": "New"]),
         ("create_notes_batch", ["notes": [["title": "New"]]]),
-    ] as [(String, [String: Value])], [-1712, -1728])
+    ] as [(String, [String: Value])], [-1712, -1728, -600, -1743])
     func `A create that stops after the note was made is not passed over`(
         write: (tool: String, arguments: [String: Value]), number: Int
     ) async throws {
@@ -195,6 +212,53 @@ private final class NotesThatStop: FakeNotes {
         let after = notes.notes
         #expect(try await undo(server)["undone"] as? Bool == false)
         #expect(notes.notes == after)
+    }
+
+    // spectra-scenario: note-undo / Write ends in an error / new note with an empty id
+    @Test(arguments: [
+        ("create_note", ["title": "New"]),
+        ("create_notes_batch", ["notes": [["title": "New"]]]),
+    ] as [(String, [String: Value])])
+    func `An empty id of a new note does not get into the history`(tool: String, arguments: [String: Value]) async throws {
+        let notes = NotesController { _ in NSAppleEventDescriptor(string: "") }
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        let text = try await failure(server, tool, arguments)
+        #expect(text.contains("Notes did not give the id of the new note"))
+        #expect(text.contains("may have been"))
+        #expect(!(try await server.executeToolCall(name: "undo_history", arguments: [:])).contains("error"), "Notes gave none")
+        let answer = try await undo(server)
+        #expect(answer["undone"] as? Bool == false)
+        #expect((answer["reason"] as? String)?.contains("error") == false)
+    }
+
+    // spectra-scenario: note-undo / Undo meets an error / new note that Notes was not asked for
+    @Test(arguments: [-1743, -600])
+    func `An undo that Notes did not get can be called again`(number: Int) async throws {
+        let notes = NotesThatRefuseANewNote()
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await server.executeToolCall(name: "delete_note", arguments: ["id": .string(TestStore.noteID)])
+        notes.notes[TestStore.noteID] = nil
+
+        notes.refusesWith = number
+        #expect(try await failure(server, "undo", [:]).contains("\(number)"))
+        notes.refusesWith = nil
+        #expect(try await undo(server)["undone"] as? Bool == true)
+        #expect(notes.notes.count == 1)
+    }
+
+    // spectra-scenario: note-undo / Undo meets an error / note is made again with an empty id
+    @Test func `An empty id of a note that is made again leaves the other steps as they are`() async throws {
+        let notes = NotesThatGiveNoID()
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await server.executeToolCall(name: "update_note", arguments: ["id": .string(TestStore.noteID), "title": "New"])
+        _ = try await server.executeToolCall(name: "delete_note", arguments: ["id": .string(TestStore.noteID)])
+        notes.notes[TestStore.noteID] = nil
+
+        let answer = try await undo(server)
+        #expect(answer["undone"] as? Bool == false)
+        #expect((answer["reason"] as? String)?.contains("it is not known whether it was made") == true)
+        #expect((answer["reason"] as? String)?.contains("error") == false)
+        #expect(try await undo(server)["operation"] as? String == "updated note \(TestStore.noteID)")
     }
 
     // spectra-scenario: note-undo / Write ends in an error / nothing to write to

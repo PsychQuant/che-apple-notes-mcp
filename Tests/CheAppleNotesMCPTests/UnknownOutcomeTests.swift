@@ -130,13 +130,19 @@ import Testing
     }
 
     // spectra-scenario: note-undo / Write ends in an error / nothing to write to
-    @Test(arguments: writes)
-    func `A write to nothing leaves no step`(tool: String, arguments: [String: Value]) async throws {
+    // spectra-scenario: note-undo / Write ends in an error / Notes is not asked
+    @Test(arguments: writes, [
+        .executionFailed(number: -1728, message: "No."), .executionFailed(number: -1743, message: "No."),
+        .executionFailed(number: -600, message: "No."), .notCompiled("No."),
+    ] as [NotesController.ControllerError])
+    func `A write to nothing, or one that Notes did not get, leaves no step`(
+        write: (tool: String, arguments: [String: Value]), error: NotesController.ControllerError
+    ) async throws {
         let server = await makeServer()
         _ = try await call(server, "create_note", ["title": "Older"])
 
-        notes.writeError = FakeNotes.noSuchObject
-        let text = try await failure(server, tool, arguments)
+        notes.writeError = error
+        let text = try await failure(server, write.tool, write.arguments)
         notes.writeError = nil
         #expect(!text.contains("may have been"))
         #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 1)
@@ -154,6 +160,38 @@ import Testing
         notes.writeError = FakeNotes.timedOut
         let text = try await failure(server, tool, arguments)
         #expect(try details(of: text) == ["captured_title": "Groceries"])
+        #expect(captured(in: try await call(server, "undo")) == ["captured_title": "Groceries"])
+    }
+
+    // spectra-scenario: note-undo / Write ends in an error / read before the write fails too
+    @Test(arguments: writes.prefix(4))
+    func `A write is not passed over when the read before it failed too`(tool: String, arguments: [String: Value]) async throws {
+        let server = await makeServer()
+        let older = try #require(try await call(server, "create_note", ["title": "Older"])["id"] as? String)
+
+        notes.readError = FakeNotes.timedOut
+        notes.answersLate = true
+        let text = try await failure(server, tool, arguments)
+        notes.readError = nil
+        notes.answersLate = false
+        #expect(text.contains("-1712"))
+        #expect(text.contains("may have been made"))
+        #expect(!text.contains("captured_"))
+        let after = notes.notes
+
+        let first = try await call(server, "undo")
+        #expect(first["undone"] as? Bool == false)
+        #expect(captured(in: first).isEmpty)
+        #expect(notes.notes == after)
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(notes.notes[older]?.folderID == FakeNotes.trashID)
+    }
+
+    // spectra-scenario: note-undo / Write ends in an error / Notes is not asked
+    @Test func `A script that does not compile changed nothing`() throws {
+        let error = try #require(throws: NotesController.ControllerError.self) { try NotesController().run("tell (") }
+        #expect(error.localizedDescription.contains("did not compile"))
+        #expect(!NotesController.mayHaveBeenDone(error))
     }
 
     // spectra-scenario: note-undo / Write ends in an error / nothing left to redo

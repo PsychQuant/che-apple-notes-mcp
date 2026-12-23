@@ -10,12 +10,28 @@ import Foundation
 /// - `move`   → invert = move back to the source folder, by folder id
 /// - `notCaptured` → cannot be inverted; it keeps its place in the history so
 ///   that undo says so instead of reverting an older operation
-/// - `outcomeUnknown` → Notes answered the write with an error, so it may or may
+/// - `outcomeUnknown` → Notes did not confirm the write, so it may or may
 ///   not have been done; undo says so, and an older operation waits behind it
 ///
 /// The stack is process-local (no persistence). Restarting the server resets
 /// undo history.
 final class UndoStack {
+
+    /// What a step did, in words. The id is apart from the rest: the note can get
+    /// another one, and a folder in the same sentence can have any name.
+    struct Description {
+        let before: String
+        private(set) var noteID: String?
+        var after = ""
+
+        var text: String { before + (noteID ?? "") + after }
+
+        func about(_ replaced: (String) -> String) -> Self {
+            var new = self
+            new.noteID = noteID.map(replaced)
+            return new
+        }
+    }
 
     enum Operation {
         case create(id: String)
@@ -24,9 +40,9 @@ final class UndoStack {
         case delete(id: String, title: String, bodyHTML: String?, folderID: String)
         case move(id: String, fromFolderID: String, toFolder: String, toAccount: String?)
         /// `old` is what the note contained, when undo may no longer write it.
-        case notCaptured(description: String, reason: String, old: NoteContent? = nil)
+        case notCaptured(description: Description, reason: String, old: NoteContent? = nil)
         /// `old` is what the note contained just before, when the write can lose it.
-        case outcomeUnknown(description: String, old: NoteContent?)
+        case outcomeUnknown(description: Description, old: NoteContent?)
 
         /// The note that the operation is about; nil when it holds no more than a description.
         var noteID: String? {
@@ -36,14 +52,21 @@ final class UndoStack {
             }
         }
 
+        var description: Description {
+            switch self {
+            case .create(let id): return .init(before: "created note ", noteID: id)
+            case .update(let id, _, _, _, _): return .updated(id)
+            case .delete(let id, _, _, _): return .deleted(id)
+            case .move(let id, _, let to, _): return .moved(id, to: to)
+            case .notCaptured(let description, _, _), .outcomeUnknown(let description, _): return description
+            }
+        }
+
         var humanDescription: String {
             switch self {
-            case .create(let id): return "created note \(id)"
-            case .update(let id, _, _, _, _): return "updated note \(id)"
-            case .delete(let id, _, _, _): return "deleted note \(id)"
-            case .move(let id, _, let to, _): return "moved note \(id) to \(to)"
-            case .notCaptured(let description, let reason, _): return "\(description) (undo not available: \(reason))"
-            case .outcomeUnknown(let description, _): return "\(description) (outcome not known: Notes answered with an error)"
+            case .notCaptured(let description, let reason, _): return "\(description.text) (undo not available: \(reason))"
+            case .outcomeUnknown(let description, _): return "\(description.text) (outcome not known: Notes did not confirm it)"
+            default: return description.text
             }
         }
     }
@@ -87,7 +110,7 @@ final class UndoStack {
         undoStack = undoStack.map { op in
             guard case .delete(let deleted, let title, let bodyHTML, _) = op, deleted.lowercased() == id.lowercased() else { return op }
             return .notCaptured(
-                description: op.humanDescription,
+                description: op.description,
                 reason: "an undo of a later delete may have made the note again, in the folder from which that later delete took it; look there before you make it yourself",
                 old: .init(title: title, bodyHTML: bodyHTML)
             )
@@ -117,13 +140,18 @@ final class UndoStack {
     func redoDepth() -> Int { redoStack.count }
 }
 
+extension UndoStack.Description {
+    /// Notes gives the id of a new note only with an answer that is not an error.
+    static let unnamedCreate = Self(before: "created a note")
+    static func updated(_ id: String) -> Self { .init(before: "updated note ", noteID: id) }
+    static func deleted(_ id: String) -> Self { .init(before: "deleted note ", noteID: id) }
+    static func moved(_ id: String, to folder: String) -> Self { .init(before: "moved note ", noteID: id, after: " to \(folder)") }
+}
+
 private extension UndoStack.Operation {
     func replacingNote(_ old: String, with new: String) -> Self {
         // Notes takes an id in any letter case, so a caller can name a note in two ways.
         func replaced(_ id: String) -> String { id.lowercased() == old.lowercased() ? new : id }
-        func replacedInText(_ text: String) -> String {
-            text.components(separatedBy: " ").map(replaced).joined(separator: " ")
-        }
         switch self {
         case .create(let id):
             return .create(id: replaced(id))
@@ -136,9 +164,9 @@ private extension UndoStack.Operation {
         case .move(let id, let fromFolderID, let toFolder, let toAccount):
             return .move(id: replaced(id), fromFolderID: fromFolderID, toFolder: toFolder, toAccount: toAccount)
         case .notCaptured(let description, let reason, let old):
-            return .notCaptured(description: replacedInText(description), reason: reason, old: old)
+            return .notCaptured(description: description.about(replaced), reason: reason, old: old)
         case .outcomeUnknown(let description, let old):
-            return .outcomeUnknown(description: replacedInText(description), old: old)
+            return .outcomeUnknown(description: description.about(replaced), old: old)
         }
     }
 }

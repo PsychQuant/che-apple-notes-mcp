@@ -115,13 +115,29 @@ import Testing
     @Test func `A new id replaces the old one in any letter case`() {
         let stack = UndoStack()
         stack.record(.create(id: "x-coredata://store-1/icnote/p3"))
-        stack.record(.notCaptured(description: "updated note x-coredata://STORE-1/ICNote/p30", reason: "r"))
+        stack.record(.notCaptured(description: .updated("x-coredata://STORE-1/ICNote/p30"), reason: "r"))
 
         stack.replaceNote("x-coredata://STORE-1/ICNote/p3", with: "new")
 
         #expect(stack.history() == [
             "0: created note new",
             "1: updated note x-coredata://STORE-1/ICNote/p30 (undo not available: r)",
+        ])
+    }
+
+    // spectra-scenario: note-undo / Note is made again under a new id / id in the name of a folder
+    @Test func `A new id does not change the name of a folder`() {
+        let stack = UndoStack()
+        stack.record(.move(id: "p3", fromFolderID: "f", toFolder: "about p3 only", toAccount: nil))
+        stack.record(.notCaptured(description: .moved("P3", to: "about p3 only"), reason: "r"))
+        stack.record(.outcomeUnknown(description: .moved("p3", to: "p3"), old: nil))
+
+        stack.replaceNote("p3", with: "new")
+
+        #expect(stack.history() == [
+            "0: moved note new to about p3 only",
+            "1: moved note new to about p3 only (undo not available: r)",
+            "2: moved note new to p3 (outcome not known: Notes did not confirm it)",
         ])
     }
 

@@ -112,9 +112,9 @@ import Testing
     // spectra-scenario: note-undo / Notes does not say whether the item was done / write or look fails
     @Test(
         arguments: ["create_notes_batch", "move_notes_batch", "delete_notes_batch"],
-        [(number: -1712, doubt: true), (number: -609, doubt: true), (number: -1728, doubt: false)]
+        [(number: -1712, doubt: true), (number: -609, doubt: true), (number: -1728, doubt: false), (number: -1743, doubt: false), (number: -600, doubt: false)]
     )
-    func `A write that failed may have been done unless Notes had nothing to write to`(
+    func `A write that failed may have been done unless Notes was not asked or had nothing to write to`(
         tool: String, error: (number: Int, doubt: Bool)
     ) async throws {
         let server = await makeServer()
