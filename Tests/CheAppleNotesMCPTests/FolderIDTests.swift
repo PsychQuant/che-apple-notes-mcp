@@ -81,6 +81,18 @@ import Testing
         #expect(notes.writes.isEmpty)
     }
 
+    // spectra-scenario: notes-store-reading / Id does not tell the folder / two folders in a store without a UUID
+    @Test(arguments: tools)
+    func `Two folders with one id are refused also when the store does not tell its own UUID`(tool: String, write: String) async throws {
+        let server = try await makeServer(storeUUID: nil, twoWithOneID: true)
+        let error = await #expect(throws: NotesServerError.self) { _ = try await call(tool, "FOLDER-4", on: server) }
+        #expect(error?.errorDescription == """
+            2 folders have the id FOLDER-4, in the accounts "Home" and "Work". Nothing was done. \
+            The store does not tell its own id, so there is no other id to give for them.
+            """)
+        #expect(notes.writes.isEmpty)
+    }
+
     // spectra-scenario: notes-store-reading / Id does not tell the folder / server without the store
     @Test(arguments: tools)
     func `Without the store such an id is refused with the Full Disk Access message`(tool: String, write: String) async throws {

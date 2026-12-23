@@ -92,12 +92,22 @@ struct FolderIDResolver {
         guard let folder = folders.first else {
             throw NotesServerError.invalidArgument("folder not found: no folder has the id \(id)")
         }
-        guard let storeUUID = store.storeUUID, !storeUUID.isEmpty else { return id }
-        func storeForm(_ folder: Folder) -> String { "x-coredata://\(storeUUID)/\(NoteReference.folderEntity)/p\(folder.pk)" }
-        guard folders.count == 1 else {
-            let choices = folders.map { "\(storeForm($0)) (account \"\($0.accountName ?? "")\")" }.joined(separator: ", ")
-            throw NotesServerError.invalidArgument("\(folders.count) folders have the id \(id). Nothing was done. Give one of these instead: \(choices)")
+        let storeForm = store.storeUUID.flatMap { uuid in
+            uuid.isEmpty ? nil : { (folder: Folder) in "x-coredata://\(uuid)/\(NoteReference.folderEntity)/p\(folder.pk)" }
         }
-        return storeForm(folder)
+        guard folders.count == 1 else {
+            throw NotesServerError.invalidArgument(Self.severalFolders(folders, id: id, storeForm: storeForm))
+        }
+        return storeForm?(folder) ?? id
+    }
+
+    private static func severalFolders(_ folders: [Folder], id: String, storeForm: ((Folder) -> String)?) -> String {
+        let accounts = folders.map { "\"\($0.accountName ?? "")\"" }
+        guard let storeForm else {
+            return "\(folders.count) folders have the id \(id), in the accounts \(accounts.joined(separator: " and ")). Nothing was done. "
+                + "The store does not tell its own id, so there is no other id to give for them."
+        }
+        let choices = zip(folders, accounts).map { "\(storeForm($0)) (account \($1))" }.joined(separator: ", ")
+        return "\(folders.count) folders have the id \(id). Nothing was done. Give one of these instead: \(choices)"
     }
 }
