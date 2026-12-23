@@ -26,12 +26,12 @@ final class NotesController {
             if case .executionFailed(number: -1728, _) = self { return true }
             return false
         }
+    }
 
-        /// Notes did not answer in time. It may still have done what was asked.
-        var isTimeout: Bool {
-            if case .executionFailed(number: -1712, _) = self { return true }
-            return false
-        }
+    /// Notes can fail after it did what was asked, so every error leaves a doubt
+    /// except that there is no such note or folder.
+    static func mayHaveBeenDone(_ error: Error) -> Bool {
+        (error as? ControllerError)?.isNoSuchObject != true
     }
 
     // MARK: - Run
@@ -233,8 +233,8 @@ final class NotesController {
         try runReturningString(NoteScriptBuilder.noteExists(id: id)) == "true"
     }
 
-    func moveNote(id: String, toFolderID: String) throws -> String {
-        try runReturningString(NoteScriptBuilder.moveNote(id: id, toFolderID: toFolderID))
+    func moveNote(id: String, toFolderID: String) throws {
+        _ = try runReturningString(NoteScriptBuilder.moveNote(id: id, toFolderID: toFolderID))
     }
 
     func restoreNote(id: String, title: String, bodyHTML: String?) throws {

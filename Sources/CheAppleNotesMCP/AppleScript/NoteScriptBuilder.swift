@@ -307,11 +307,12 @@ enum NoteScriptBuilder {
         """
     }
 
+    /// Does not read the note after the move, as the move by folder name.
     static func moveNote(id: String, toFolderID: String) -> String {
         """
         tell application "Notes"
             move note id \(AppleScriptEscape.quote(id)) to folder id \(AppleScriptEscape.quote(toFolderID))
-            return id of note id \(AppleScriptEscape.quote(id))
+            return "moved"
         end tell
         """
     }
@@ -325,9 +326,8 @@ enum NoteScriptBuilder {
     static func recreateNote(title: String, bodyHTML: String, folderID: String) -> String {
         let lines = [
             "tell application \"Notes\"",
-            "    set n to make new note with properties {body:\(AppleScriptEscape.quote(bodyHTML))} at folder id \(AppleScriptEscape.quote(folderID))",
-            "    set newTitle to \(AppleScriptEscape.quote(title))"
-        ] + writeNewTitle.map { "    " + $0 } + ["    return id of n", "end tell"]
+            "    set n to make new note with properties {body:\(AppleScriptEscape.quote(bodyHTML))} at folder id \(AppleScriptEscape.quote(folderID))"
+        ] + afterFirstChange(["set newTitle to \(AppleScriptEscape.quote(title))"] + writeNewTitle + ["return id of n"]) + ["end tell"]
         return lines.joined(separator: "\n")
     }
 

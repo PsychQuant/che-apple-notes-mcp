@@ -768,18 +768,12 @@ final class CheAppleNotesMCPServer {
     ) throws -> T {
         do {
             return try write()
-        } catch where Self.mayHaveBeenDone(error) {
+        } catch where NotesController.mayHaveBeenDone(error) {
             let content = try? old?.get().content
             undoStack.record(.outcomeUnknown(description: description, old: content))
             sqlite?.checkpoint()
             throw OutcomeUnknown(cause: error, details: content.map { jsonify($0.fields) })
         }
-    }
-
-    /// Notes can fail after it did what was asked, so every error leaves a doubt
-    /// except that there is no such note or folder.
-    private static func mayHaveBeenDone(_ error: Error) -> Bool {
-        (error as? NotesController.ControllerError)?.isNoSuchObject != true
     }
 
     /// Record a write that worked, and tell the caller whether undo can revert it.
@@ -897,7 +891,7 @@ final class CheAppleNotesMCPServer {
                 undoStack.record(.create(id: id))
                 ids.append(id)
             } catch {
-                if Self.mayHaveBeenDone(error) { undoStack.record(.outcomeUnknown(description: Self.unnamedCreate, old: nil)) }
+                if NotesController.mayHaveBeenDone(error) { undoStack.record(.outcomeUnknown(description: Self.unnamedCreate, old: nil)) }
                 throw stopped(
                     "create_notes_batch", at: "notes[\(index)]", error,
                     ["ids": ids, "count": ids.count, "failed_index": index]
@@ -974,7 +968,7 @@ final class CheAppleNotesMCPServer {
     ) -> BatchStopped {
         BatchStopped(
             tool: tool, item: item, cause: error,
-            mayHaveBeenDone: asked && Self.mayHaveBeenDone(error), details: jsonify(done)
+            mayHaveBeenDone: asked && NotesController.mayHaveBeenDone(error), details: jsonify(done)
         )
     }
 
