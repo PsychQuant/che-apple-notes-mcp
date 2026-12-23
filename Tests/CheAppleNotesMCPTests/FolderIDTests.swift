@@ -63,6 +63,7 @@ import Testing
     }
 
     // spectra-scenario: notes-store-reading / Id does not tell the folder / id that no folder or two folders have
+    // spectra-scenario: apple-notes-sharing-workflow / Tool reports error when folder cannot be focused
     @Test(arguments: tools)
     func `An id that no folder or two folders have reaches nothing`(tool: String, write: String) async throws {
         let server = try await makeServer(twoWithOneID: true)
