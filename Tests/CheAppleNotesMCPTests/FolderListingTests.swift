@@ -139,6 +139,15 @@ import Testing
         #expect(Set(notes.keys) == titles)
     }
 
+    // spectra-scenario: notes-store-reading / Several folders have the name / call without a folder and without the store
+    @Test func listNotesWithoutTheStoreReadsTheFoldersNamedNotes() async throws {
+        let notes = FakeNotes()
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await server.executeToolCall(name: "list_notes", arguments: [:])
+        _ = try await server.executeToolCall(name: "list_notes", arguments: ["folder": "Inbox"])
+        #expect(notes.listedFolders == ["Notes", "Inbox"])
+    }
+
     // spectra-scenario: notes-store-reading / Several folders have the name / answer tells the account
     @Test func listNotesTellsTheAccountOfEachNote() async throws {
         let notes = try await call("list_notes", ["folder": "Inbox"], on: makeServer(sameName: true))
