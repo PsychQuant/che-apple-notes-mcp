@@ -488,7 +488,7 @@ Every tool that changes notes or folders, and `undo`, `redo` and `undo_history`,
 ---
 ### Requirement: get_note SHALL say what it cannot give without the store
 
-When the answer of `get_note` comes from AppleScript, `folder` SHALL be the folder that holds the note and `account` the account that holds that folder, also for a folder inside a folder; both SHALL be empty when Notes does not tell them or answers the question with an error. A body SHALL be returned whatever characters it has. The answer SHALL have `locked`; for a locked note it SHALL have no `body_html` and no `body_text`, so that it does not look like an empty note.
+When the answer of `get_note` comes from AppleScript, `folder` SHALL be the folder that holds the note and `account` the account that holds that folder, also for a folder inside a folder; both SHALL be empty when Notes does not tell them or answers the question with an error. A body SHALL be returned whatever characters it has. The answer SHALL have `locked`; for a locked note it SHALL have no `body_html` and no `body_text`, so that it does not look like an empty note. The other fields that it does not have are listed in it (specification `notes-store-reading`).
 
 #### Scenario: Store is not readable
 
