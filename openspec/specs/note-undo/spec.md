@@ -289,7 +289,7 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 #### Scenario: Redo meets an error
 
 - **WHEN** Notes answers the write of a `redo` with an error
-- **THEN** the caller gets the error, the redo history is empty, and the next `undo` does not revert an older change, unless the error is -1728 and came before the first change
+- **THEN** the caller gets the error, the redo history is empty, and the next `undo` does not revert an older change, unless the error says that nothing was done
 
 ##### Example: redo does not answer in time
 
