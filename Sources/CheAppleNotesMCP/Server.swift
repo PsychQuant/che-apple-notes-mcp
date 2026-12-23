@@ -382,6 +382,9 @@ final class CheAppleNotesMCPServer {
         Set(argumentTypes(of: tool).filter { $0.value == "string" }.keys)
     }
 
+    /// The fields of an entry of `notes` of `create_notes_batch`; all of them are text.
+    static let noteEntryFields: Set = ["title", "body_text", "body_html", "folder", "account"]
+
     /// The names of the arguments that the tool has, or nil when there is no such tool.
     func argumentNames(of tool: String) -> Set<String>? {
         declaredArguments(of: tool).map { Set($0.keys) }
@@ -434,6 +437,7 @@ final class CheAppleNotesMCPServer {
         }
         try Self.refuseNotText(textArguments(of: name), in: arguments)
         try Self.refuseWrongType(argumentTypes(of: name), in: arguments)
+        try refuseOtherChoices(of: name, in: arguments)
         switch name {
         case "list_folders":       return try handleListFolders(arguments)
         case "list_notes":         return try handleListNotes(arguments)
@@ -919,7 +923,7 @@ final class CheAppleNotesMCPServer {
             guard case .object(let obj) = v else {
                 throw NotesServerError.invalidArgument("notes[] must contain objects")
             }
-            try Self.refuseNotText(["title", "body_text", "body_html", "folder", "account"], in: obj, at: "notes[\(entries.count)].")
+            try Self.refuseNotText(Self.noteEntryFields, in: obj, at: "notes[\(entries.count)].")
             let title = obj["title"]?.stringValue ?? "Untitled"
             let bodyHTML = try BodyFormatter.resolve(
                 bodyText: obj["body_text"]?.stringValue,
@@ -1207,6 +1211,17 @@ final class CheAppleNotesMCPServer {
             default: continue
             }
             throw NotesServerError.invalidArgument("\(name) is not \(expected). Nothing was done.")
+        }
+    }
+
+    /// The tools would take a value that is not in the list of the schema for the default one.
+    private func refuseOtherChoices(of tool: String, in arguments: [String: Value]) throws {
+        for (name, property) in (declaredArguments(of: tool) ?? [:]).sorted(by: { $0.key < $1.key }) {
+            guard case .object(let fields) = property, case .array(let choices)? = fields["enum"],
+                  let value = arguments[name], value != .null, !choices.contains(value)
+            else { continue }
+            let list = choices.compactMap(\.stringValue).joined(separator: ", ")
+            throw NotesServerError.invalidArgument("\(name) is not one of \(list). Nothing was done.")
         }
     }
 

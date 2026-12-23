@@ -107,7 +107,7 @@ echo '{"tool":"search_notes","arguments":{"keyword":"meeting"}}' | CheAppleNotes
 claude -p "Run: ~/bin/CheAppleNotesMCP --cli list_notes_quick --range today"
 ```
 
-Every value comes after an option with the name of an argument of the tool. Input that the tool cannot use is an error, and nothing is done: a name that the tool does not have, a value of the wrong type such as `--limit abc`, a word without an option such as `--title My note` without quotation marks, or JSON whose `arguments` is not an object.
+Every value comes after an option with the name of an argument of the tool. Input that the tool cannot use is an error, and nothing is done: a name that the tool does not have, a value of the wrong type such as `--limit abc`, a value that is not one of the choices such as `--match_mode ALL`, a word without an option such as `--title My note` without quotation marks, an option that is given twice, a word in front of `--cli`, or JSON whose `arguments` is not an object.
 
 Useful for launchd jobs, shell scripts, CI pipelines, and agents that prefer subprocess over MCP protocol. Automation permission still required — run `CheAppleNotesMCP --setup` first if needed.
 

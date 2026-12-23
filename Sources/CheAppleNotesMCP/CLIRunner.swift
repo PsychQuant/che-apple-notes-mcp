@@ -9,9 +9,12 @@ enum CLIRunner {
         case danglingKey(String)
         case missingToolField
         case invalidJSON(String)
-        case strayWord(String)
+        case strayWord(String, after: String?)
+        case wordBeforeCLI(String)
+        case repeatedOption(String)
+        case unknownField(String)
         case argumentsNotObject
-        case unknownArgument(String, tool: String, has: [String])
+        case unknownName(String, of: String, has: [String])
 
         var errorDescription: String? {
             switch self {
@@ -23,13 +26,20 @@ enum CLIRunner {
                 return "JSON input must contain a 'tool' field. Expected: {\"tool\":\"...\",\"arguments\":{...}}"
             case .invalidJSON(let detail):
                 return "Invalid JSON input: \(detail)"
-            case .strayWord(let word):
-                return "\"\(word)\" belongs to no option. A value with a space needs quotation marks. Nothing was done."
+            case .strayWord(let word, let option):
+                let place = option.map { ", after \($0)" } ?? ""
+                return "\"\(word)\" belongs to no option\(place). A value with a space needs quotation marks. Nothing was done."
+            case .wordBeforeCLI(let word):
+                return "\"\(word)\" is in front of --cli. Options belong after the name of the tool. Nothing was done."
+            case .repeatedOption(let option):
+                return "\(option) is given more than once. Nothing was done."
+            case .unknownField(let name):
+                return "JSON input has only the fields \"tool\" and \"arguments\", and not \"\(name)\". Nothing was done."
             case .argumentsNotObject:
                 return "\"arguments\" has to be an object. Nothing was done."
-            case .unknownArgument(let name, let tool, let names):
+            case .unknownName(let name, let owner, let names):
                 let takes = names.isEmpty ? "none" : names.joined(separator: ", ")
-                return "\(tool) has no argument \"\(name)\". It takes \(takes). Nothing was done."
+                return "\(owner) has no argument \"\(name)\". It takes \(takes). Nothing was done."
             }
         }
     }
@@ -44,17 +54,22 @@ enum CLIRunner {
         let toolName = args[cliIndex + 1]
 
         var arguments: [String: String] = [:]
+        var last: String?
         var i = cliIndex + 2
         while i < args.count {
             let arg = args[i]
             guard arg.hasPrefix("--") else {
-                throw CLIError.strayWord(arg)
+                throw CLIError.strayWord(arg, after: last)
             }
             let key = String(arg.dropFirst(2))
             guard i + 1 < args.count else {
                 throw CLIError.danglingKey(key)
             }
+            guard arguments[key] == nil else {
+                throw CLIError.repeatedOption(arg)
+            }
             arguments[key] = args[i + 1]
+            last = "\(arg) \"\(args[i + 1])\""
             i += 2
         }
 
@@ -123,6 +138,10 @@ enum CLIRunner {
             throw CLIError.missingToolField
         }
 
+        if let unknown = json.filter({ !["tool", "arguments"].contains($0.key) && !($0.value is NSNull) }).keys.min() {
+            throw CLIError.unknownField(unknown)
+        }
+
         switch json["arguments"] {
         case nil, is NSNull:
             return (toolName, [:])
@@ -138,6 +157,8 @@ enum CLIRunner {
     static func readCall(
         _ args: [String], standardInput: () -> String?, for server: CheAppleNotesMCPServer
     ) throws -> (tool: String, arguments: [String: Value]) {
+        // The first word is the path of the program.
+        if args.count > 1, args[1] != "--cli" { throw CLIError.wordBeforeCLI(args[1]) }
         let call: (tool: String, arguments: [String: Value])
         if hasToolNameInArgs(args) {
             call = try parseOptions(args, for: server)
@@ -152,12 +173,22 @@ enum CLIRunner {
             call = try parseJSONInputToValues(input)
         }
         // An unknown tool is an error of the call itself.
-        if let names = server.argumentNames(of: call.tool),
-           let unknown = call.arguments.keys.filter({ !names.contains($0) }).min()
-        {
-            throw CLIError.unknownArgument(unknown, tool: call.tool, has: names.sorted())
+        guard let names = server.argumentNames(of: call.tool) else { return call }
+        try refuseUnknownNames(in: call.arguments, of: call.tool, has: names)
+        if names.contains("notes"), case .array(let entries)? = call.arguments["notes"] {
+            for (index, entry) in entries.enumerated() {
+                guard case .object(let fields) = entry else { continue }
+                try refuseUnknownNames(in: fields, of: "notes[\(index)]", has: CheAppleNotesMCPServer.noteEntryFields)
+            }
         }
         return call
+    }
+
+    /// A name with the value null is not given, so it stops nothing.
+    private static func refuseUnknownNames(in fields: [String: Value], of owner: String, has names: Set<String>) throws {
+        if let unknown = fields.filter({ $0.value != .null && !names.contains($0.key) }).keys.min() {
+            throw CLIError.unknownName(unknown, of: owner, has: names.sorted())
+        }
     }
 
     private static func hasToolNameInArgs(_ args: [String]) -> Bool {
