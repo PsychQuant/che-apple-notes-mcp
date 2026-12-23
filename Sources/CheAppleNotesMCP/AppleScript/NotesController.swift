@@ -83,8 +83,8 @@ final class NotesController {
             return []
         }
         var out: [String] = []
-        // AppleScript lists are 1-indexed
-        for i in 1...max(desc.numberOfItems, 0) {
+        // AppleScript lists are 1-indexed. `1...0` would stop the process, so no range for an empty list.
+        for i in stride(from: 1, through: desc.numberOfItems, by: 1) {
             if let item = desc.atIndex(i), let str = item.stringValue {
                 out.append(str)
             }
