@@ -62,6 +62,7 @@ private final class NotesWithTitles: FakeNotes {
         return states
     }
 
+    // spectra-scenario: note-undo / Body is replaced / new title and new body
     @Test func anUpdateWithTitleAndBodyGivesTheNoteThatTitleAndThatBody() async throws {
         let before = try #require(note)
         let states = try await update(
@@ -71,6 +72,7 @@ private final class NotesWithTitles: FakeNotes {
         #expect(states == [updated, before, updated])
     }
 
+    // spectra-scenario: note-undo / Body is replaced / new body only
     @Test func anUpdateOfTheBodyAloneKeepsTheTitle() async throws {
         let before = try #require(note)
         let states = try await update(["body_html": "<div>bread</div><div>butter</div>"], then: "undo", "redo")
