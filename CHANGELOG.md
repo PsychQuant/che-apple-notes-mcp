@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `list_folders`, and `list_notes` with `folder`, work on macOS 27.4. They failed with `no such column: f.ZISHIDDENNOTECONTAINER`, because the Notes store no longer has that column. Without it, `is_hidden` is `false` for every folder. (#12)
+- `list_notes` with a `folder` that does not exist is an error that names the folder. It answered with the notes of every folder. (#31)
 
 ## [0.3.0] - 2026-12-23
 

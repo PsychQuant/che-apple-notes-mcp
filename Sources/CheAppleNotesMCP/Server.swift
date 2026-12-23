@@ -517,7 +517,12 @@ final class CheAppleNotesMCPServer {
                     $0.title == folderName
                         && (options.accountName == nil || $0.accountName == options.accountName)
                 }
-                if let match { options.folderIdentifier = match.identifier }
+                // Without a folder there is no filter, and the answer would have the notes of every folder.
+                guard let match else {
+                    let account = options.accountName.map { " in the account \"\($0)\"" } ?? ""
+                    throw NotesServerError.invalidArgument("There is no folder named \"\(folderName)\"\(account).")
+                }
+                options.folderIdentifier = match.identifier
             }
         }
 
