@@ -25,6 +25,9 @@ enum SQLQueries {
     /// CloudKit share for this folder; `ZZONEOWNERNAME IS NOT NULL` means
     /// someone shared this folder with the user. Either signal is sufficient.
     ///
+    /// Notes keeps the row of a deleted folder and marks it. Such a folder is
+    /// left out, as a deleted note is in `listNotes` (#30).
+    ///
     /// The query is exposed as `listFoldersBase` + `listFoldersOrderSuffix`
     /// so the reader's shared-filter variant can splice an `AND` clause
     /// before the ORDER BY without string-search fragility. `listFolders`
@@ -55,6 +58,7 @@ enum SQLQueries {
         LEFT JOIN ZICCLOUDSYNCINGOBJECT a
             ON a.Z_PK = f.ZOWNER AND a.Z_ENT = :accountEntityID
         WHERE f.Z_ENT = :folderEntityID
+          AND (f.ZMARKEDFORDELETION IS NULL OR f.ZMARKEDFORDELETION = 0)
         """
     }
 

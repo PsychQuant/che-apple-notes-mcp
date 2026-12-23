@@ -15,7 +15,7 @@ import Testing
 
     /// The folder store of `openspec/specs/notes-store-reading/spec.md`, made
     /// from the test store of the note-undo tests.
-    private func makeServer(hiddenColumn: Bool = false) async throws -> CheAppleNotesMCPServer {
+    private func makeServer(hiddenColumn: Bool = false, deletedFolders: Bool = false) async throws -> CheAppleNotesMCPServer {
         _ = try TestStore.makeReader(in: directory)
         let url = directory.url.appendingPathComponent("NoteStore.sqlite")
         var statements = [
@@ -26,6 +26,14 @@ import Testing
         if hiddenColumn {
             statements.append("ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZISHIDDENNOTECONTAINER INTEGER")
             statements.append("UPDATE ZICCLOUDSYNCINGOBJECT SET ZISHIDDENNOTECONTAINER = 1 WHERE Z_PK = 4")
+        }
+        if deletedFolders {
+            statements.append("UPDATE ZICCLOUDSYNCINGOBJECT SET ZMARKEDFORDELETION = 0 WHERE Z_PK = 4")
+            statements.append("""
+                INSERT INTO ZICCLOUDSYNCINGOBJECT
+                    (Z_PK, Z_ENT, ZIDENTIFIER, ZTITLE2, ZOWNER, ZSORTORDER, ZSERVERSHAREDATA, ZMARKEDFORDELETION)
+                VALUES (5, 15, 'FOLDER-5', 'Inbox', 1, -1, NULL, 1), (6, 15, 'FOLDER-6', 'Old', 1, 0, X'01', 1)
+                """)
         }
         var db: OpaquePointer?
         try #require(sqlite3_open(url.path, &db) == SQLITE_OK)
@@ -93,6 +101,31 @@ import Testing
             _ = try await server.executeToolCall(name: "list_notes", arguments: arguments)
         }
         #expect(error?.errorDescription == message)
+    }
+
+    // spectra-scenario: notes-store-reading / Store has a deleted folder / deleted folders are not listed
+    @Test(arguments: [false, true])
+    func listFoldersLeavesDeletedFoldersOut(hiddenColumn: Bool) async throws {
+        let server = try await makeServer(hiddenColumn: hiddenColumn, deletedFolders: true)
+        let calls: [([String: Value], Set<String>)] = [
+            ([:], ["FOLDER-2", "FOLDER-4"]), (["shared": true], ["FOLDER-4"]), (["shared": false], ["FOLDER-2"])
+        ]
+        for (arguments, expected) in calls {
+            let answer = try await server.executeToolCall(name: "list_folders", arguments: arguments)
+            let folders = try #require(try JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [[String: Any]])
+            #expect(Set(folders.compactMap { $0["id"] as? String }) == expected, "\(arguments)")
+        }
+    }
+
+    // spectra-scenario: notes-store-reading / Store has a deleted folder / deleted folder with the name of an existing one
+    @Test func listNotesFindsTheFolderBehindADeletedOneWithItsName() async throws {
+        let notes = try await call("list_notes", ["folder": "Inbox"], on: makeServer(deletedFolders: true))
+        #expect(Array(notes.keys) == ["Groceries"])
+    }
+
+    // spectra-scenario: notes-store-reading / Store has a deleted folder / name of a deleted folder
+    @Test func listNotesRefusesTheNameOfADeletedFolder() async throws {
+        try await expectRefusal(["folder": "Old"], "There is no folder named \"Old\".", on: makeServer(deletedFolders: true))
     }
 
     // spectra-scenario: notes-store-reading / Store has the column / hidden folder with the column
