@@ -29,14 +29,25 @@ enum SQLQueries {
     /// so the reader's shared-filter variant can splice an `AND` clause
     /// before the ORDER BY without string-search fragility. `listFolders`
     /// stays as a backwards-compatible full query for unfiltered callers.
-    static let listFoldersBase = """
+    static let listFoldersBase = foldersBase(hidden: "f.\(hiddenFolderColumn)")
+
+    /// `listFoldersBase` for a store without `hiddenFolderColumn`: no folder is
+    /// marked as hidden there.
+    static let listFoldersBaseWithoutHiddenColumn = foldersBase(hidden: "NULL")
+
+    /// The store of macOS 27.4 does not have this column (#12). SQLite refuses a
+    /// whole statement that names a column it does not know.
+    static let hiddenFolderColumn = "ZISHIDDENNOTECONTAINER"
+
+    private static func foldersBase(hidden: String) -> String {
+        """
         SELECT
             f.Z_PK,
             f.ZIDENTIFIER,
             COALESCE(f.ZTITLE2, f.ZTITLE) AS title,
             f.ZOWNER,
             f.ZPARENT,
-            f.ZISHIDDENNOTECONTAINER,
+            \(hidden),
             f.ZSORTORDER,
             a.ZNAME AS account_name,
             (f.ZSERVERSHAREDATA IS NOT NULL OR f.ZZONEOWNERNAME IS NOT NULL) AS shared
@@ -45,6 +56,7 @@ enum SQLQueries {
             ON a.Z_PK = f.ZOWNER AND a.Z_ENT = :accountEntityID
         WHERE f.Z_ENT = :folderEntityID
         """
+    }
 
     static let listFoldersOrderSuffix = """
         ORDER BY COALESCE(f.ZSORTORDER, 0), title
