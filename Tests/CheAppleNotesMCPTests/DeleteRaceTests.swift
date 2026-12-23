@@ -68,6 +68,7 @@ import Testing
         #expect(notes.notes[TestStore.noteID]?.folderID == FakeNotes.trashID)
         #expect(answer["deleted"] as? Bool == false)
         #expect((answer["reason"] as? String)?.contains("Recently Deleted") == true)
+        #expect((answer["reason"] as? String)?.contains("Another delete_note would delete it permanently") == true)
         #expect(answer["undo_available"] as? Bool == false)
         #expect((answer["undo_unavailable_reason"] as? String)?.isEmpty == false)
         #expect(notes.writes == writes)
@@ -119,10 +120,10 @@ import Testing
 
     // spectra-scenario: note-undo / Look does not allow the delete / failed look before the delete of delete_note
     @Test(arguments: [
-        (nil, "another delete_note could delete it permanently"), (FakeNotes.timedOut, "-1712"), (FakeNotes.noSuchObject, "-1728"),
-    ] as [(NotesController.ControllerError?, String)])
+        (nil, "which folder", true), (FakeNotes.timedOut, "-1712", true), (FakeNotes.noSuchObject, "-1728", false),
+    ] as [(NotesController.ControllerError?, String, Bool)])
     func `delete_note does not say that a note may be deleted when the look failed`(
-        error: NotesController.ControllerError?, answer: String
+        error: NotesController.ControllerError?, answer: String, warns: Bool
     ) async throws {
         let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
         notes.afterRead = { [notes] in
@@ -136,6 +137,8 @@ import Testing
         }
         let text = try #require(thrown).localizedDescription
         #expect(text.contains(answer))
+        #expect(text.contains("Nothing was deleted") == warns)
+        #expect(text.contains("another delete_note could delete it permanently") == warns)
         #expect(!text.contains("all the same"))
         #expect(notes.notes == stored)
         #expect(notes.writes.isEmpty)
