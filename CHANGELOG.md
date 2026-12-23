@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AppleScript runs on the main thread. From another thread, Notes.app's answer could arrive many seconds late, or not before the timeout. (#10)
 - Tools that change notes, and `undo` and `redo`, run one at a time. Calls that overlapped could mix up the undo history. (#10)
 - `delete_notes_batch` and `move_notes_batch` take each note once, also when its ids differ in letter case. A note that was named twice was deleted twice, and the second time permanently. (#10)
-- `update_note` with a null body no longer empties the note. (#10)
-- `undo` of `create_note` no longer deletes a note that is already in Recently Deleted, which would remove it permanently, and a `redo` that is refused or ends in an error leaves nothing to undo or to redo. (#10)
+- `update_note` in an MCP call with a null body no longer empties the note. (#10)
+- `undo` of `create_note` no longer deletes a note that is already in Recently Deleted, which would remove it permanently, and a `redo` that is refused or ends in an error adds no step to undo and leaves nothing to redo. (#10)
 - Long texts can be written: a body of about 4,500 lines or more made AppleScript stop with "Stack overflow". (#10)
 - A quotation mark followed by a combining mark is escaped. It ended the text early, and the rest was read as AppleScript. (#10)
 

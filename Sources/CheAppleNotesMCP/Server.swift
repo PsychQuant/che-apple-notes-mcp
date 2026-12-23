@@ -768,7 +768,7 @@ final class CheAppleNotesMCPServer {
         // URL is translated when it names a note in the store. Any other URL is
         // refused: answering {isShared:false} for a shared item would be a false
         // negative; be loud.
-        if identifier.hasPrefix("x-coredata://") {
+        if identifier.lowercased().hasPrefix("x-coredata://") {
             if let note = try sqlite.getNote(identifier: identifier, includeBody: false) {
                 return jsonify(try sqlite.getShareMetadata(identifier: note.identifier).asDictionary())
             }

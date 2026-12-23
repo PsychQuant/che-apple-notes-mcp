@@ -112,7 +112,7 @@ import Testing
         let s = NoteScriptBuilder.getNoteFull(id: "note-1")
         let oneRead = try #require(s.range(of: "set p to properties of note id \"note-1\""))
         let fallback = try #require(s.range(of: "on error"))
-        let afterFallback = try #require(s.range(of: "end try", range: fallback.upperBound..<s.endIndex))
+        let afterFallback = try #require(s.range(of: "container:c}\n    end try", range: fallback.upperBound..<s.endIndex))
         #expect(oneRead.lowerBound < fallback.lowerBound)
         for part in [s[..<fallback.lowerBound], s[afterFallback.upperBound...]] {
             #expect(part.range(of: #"\bof n\b"#, options: .regularExpression) == nil)
@@ -127,7 +127,7 @@ import Testing
     @Test func restoreNoteWritesTheBodyBeforeTheTitle() throws {
         let s = NoteScriptBuilder.restoreNote(id: "n1", title: "Old", bodyHTML: "<div>b</div>")
         let body = try #require(s.range(of: "set body of n to \"<div>b</div>\""))
-        let title = try #require(s.range(of: "set name of n to \"Old\""))
+        let title = try #require(s.range(of: "set name of n to newTitle"))
         #expect(body.lowerBound < title.lowerBound)
     }
 

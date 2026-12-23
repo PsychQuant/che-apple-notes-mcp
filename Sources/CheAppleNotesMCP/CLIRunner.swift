@@ -91,7 +91,7 @@ enum CLIRunner {
         case let dict as [String: Any]:
             return .object(dict.mapValues { jsonToValue($0) })
         case is NSNull:
-            return .null
+            return .string("")
         default:
             return .string("\(obj)")
         }

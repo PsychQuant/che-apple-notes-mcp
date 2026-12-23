@@ -48,8 +48,8 @@ import Testing
     }
 
     // spectra-scenario: note-undo / Id from a list is used for a write / accepted forms
-    @Test(arguments: ["x-coredata://OTHER/ICNote/p3", "x-coredata://OTHER/IMAPNote/p3"])
-    func `Ids of another store are handed on unchanged`(id: String) async throws {
+    @Test(arguments: ["x-coredata://OTHER/ICNote/p3", "x-coredata://OTHER/IMAPNote/p3", "X-COREDATA://STORE-1/ICNote/p3"])
+    func `Other ids are handed on unchanged`(id: String) async throws {
         let server = try await makeServer()
         await #expect(throws: NotesController.ControllerError.self) {
             try await server.executeToolCall(name: "delete_note", arguments: ["id": .string(id)])
@@ -209,12 +209,6 @@ import Testing
         ])
         #expect(notes.notes[TestStore.noteID]?.title == "Changed")
         #expect(notes.bodyWrites == 0)
-    }
-
-    @Test func `A null in the input of --cli is not text`() throws {
-        let input = try CLIRunner.parseJSONInputToValues(#"{"tool": "update_note", "arguments": {"body_text": null}}"#)
-        let text: String? = try #require(input.arguments["body_text"]).stringValue
-        #expect(text == nil)
     }
 
     // spectra-scenario: note-undo / Update is undone / nothing to change

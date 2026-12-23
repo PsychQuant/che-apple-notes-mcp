@@ -14,7 +14,7 @@ enum NoteReference: Equatable {
     static let noteEntity = "ICNote"
 
     init(_ id: String) {
-        guard id.hasPrefix(Self.scheme) else {
+        guard id.lowercased().hasPrefix(Self.scheme) else {
             self = .uuid(id)
             return
         }

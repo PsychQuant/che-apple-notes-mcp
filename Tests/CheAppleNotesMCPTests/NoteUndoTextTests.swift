@@ -3,8 +3,9 @@ import MCP
 import Testing
 @testable import CheAppleNotesMCP
 
-/// Runs the script that writes a body back. A script object takes the place of
-/// the note, so the text goes through AppleScript and no application is asked.
+/// Runs the script that writes a title and a body back. A script object takes
+/// the place of the note, so the text goes through AppleScript and no
+/// application is asked.
 private final class ScriptRunningNotes: FakeNotes {
     private(set) var written: (body: String, title: String)?
 
@@ -13,7 +14,8 @@ private final class ScriptRunningNotes: FakeNotes {
             .replacingOccurrences(of: "tell application \"Notes\"", with: "tell store")
             .replacingOccurrences(of: "set n to note id \"\(id)\"", with: "set n to store")
             .replacingOccurrences(of: "return id of n", with: "return {body of n, name of n}")
-        let store = "script store\n    property body : \"\"\n    property name : \"\"\nend script\n"
+        let title = AppleScriptEscape.quote(notes[id]?.title ?? "")
+        let store = "script store\n    property body : \"\"\n    property name : \(title)\nend script\n"
         let result = try NotesController().runReturningList(store + script)
         try #require(result.count == 2)
         written = (result[0], result[1])
@@ -55,6 +57,20 @@ private struct SeededGenerator: RandomNumberGenerator {
         let written = try await writtenBack(title: "Long", body: body)
         #expect(written.body.split(separator: "\r").count == 20_000)
         #expect(written.body == body.replacingOccurrences(of: "\n", with: "\r"))
+    }
+
+    // spectra-scenario: note-undo / Update is undone / titles that AppleScript takes for equal
+    @Test(arguments: [("Budget…", "Budget..."), ("（草稿）", "(草稿)"), ("メモ", "めも"), ("ＡＢＣ", "ABC")])
+    func `A title is written back when AppleScript takes it for equal`(old: String, new: String) async throws {
+        let notes = ScriptRunningNotes()
+        notes.notes[TestStore.noteID]?.title = old
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await server.executeToolCall(
+            name: "update_note", arguments: ["id": .string(TestStore.noteID), "title": .string(new)]
+        )
+        #expect(notes.notes[TestStore.noteID]?.title == new)
+        _ = try await server.executeToolCall(name: "undo", arguments: [:])
+        #expect(notes.written?.title == old)
     }
 
     private static let pieces = [

@@ -88,6 +88,8 @@ private struct ConcurrentClient: @unchecked Sendable {
 
         let metadata = try await call(server, "get_share_metadata", ["identifier": .string(id)])
         #expect(metadata["isShared"] as? Bool == true)
+        let upperCase = try await call(server, "get_share_metadata", ["identifier": .string("X-COREDATA://STORE-1/ICNote/p3")])
+        #expect(upperCase["isShared"] as? Bool == true)
         await #expect(throws: NotesServerError.self) {
             try await server.executeToolCall(
                 name: "get_share_metadata", arguments: ["identifier": .string("x-coredata://OTHER/ICNote/p3")]
@@ -307,5 +309,35 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(note["locked"] as? Bool == false)
         #expect(note["body_html"] as? String == body)
         #expect(note["folder"] as? String == "Inbox")
+    }
+
+    /// Runs the script itself. A script object without `properties` and without
+    /// `container` takes the place of the note, so asking for them is error -1728.
+    // spectra-scenario: note-undo / Store is not readable / folder cannot be read
+    @Test func `A note whose folder cannot be read is still returned`() async throws {
+        let store = """
+        script store
+            property name : "Groceries"
+            property body : "<div>Groceries</div>"
+            property isProtected : false
+            property madeOn : ""
+            property changedOn : ""
+            property isShared : false
+        end script
+
+        """
+        let names = [
+            ("tell application \"Notes\"", "tell store"), ("note id \"\(TestStore.noteID)\"", "store"),
+            ("password protected", "isProtected"), ("creation date", "madeOn"), ("modification date", "changedOn"),
+            ("shared", "isShared")
+        ]
+        let controller = NotesController { source in
+            try NotesController.execute(store + names.reduce(source) { $0.replacingOccurrences(of: $1.0, with: $1.1) })
+        }
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: controller)
+        let note = try await call(server, "get_note", ["id": .string(TestStore.noteID)])
+        #expect(note["title"] as? String == "Groceries")
+        #expect(note["folder"] as? String == "")
+        #expect(note["account"] as? String == "")
     }
 }

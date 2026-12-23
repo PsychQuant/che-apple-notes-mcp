@@ -254,7 +254,11 @@ enum NoteScriptBuilder {
                 set isLocked to password protected of n
                 set noteBody to ""
                 if not isLocked then set noteBody to body of n
-                set p to {name:name of n, creation date:creation date of n, modification date:modification date of n, shared:shared of n, container:container of n}
+                set c to missing value
+                try
+                    set c to container of n
+                end try
+                set p to {name:name of n, creation date:creation date of n, modification date:modification date of n, shared:shared of n, container:c}
             end try
             set folderName to ""
             set folderID to ""
@@ -320,11 +324,13 @@ enum NoteScriptBuilder {
         return lines.joined(separator: "\n")
     }
 
+    /// Compares code points: for AppleScript `…` is equal to three dots, and a
+    /// full-width letter to a half-width one, also when it is considering case.
     private static func restoreTitle(_ title: String) -> [String] {
         [
-            "    considering case",
-            "        if name of n is not \(AppleScriptEscape.quote(title)) then set name of n to \(AppleScriptEscape.quote(title))",
-            "    end considering"
+            "    set newTitle to \(AppleScriptEscape.quote(title))",
+            "    set currentTitle to name of n",
+            "    if id of currentTitle is not id of newTitle then set name of n to newTitle"
         ]
     }
 
