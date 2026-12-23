@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "che-apple-notes-mcp",
   "display_name": "macOS Apple Notes",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "SQLite fast read + AppleScript safe write for macOS Notes.app",
   "long_description": "MCP server providing 21 tools for macOS Apple Notes.app. Dual-track architecture: direct NoteStore.sqlite reads (<10 ms for 1000+ notes) and AppleScript writes that preserve CloudKit sync. Supports folders CRUD, notes CRUD with dual-track body (plaintext or HTML input, both returned on read), keyword search, batch operations, and process-local undo/redo. Falls back to AppleScript for reads when Full Disk Access is not granted. Requires macOS 13 or later.",
   "author": {

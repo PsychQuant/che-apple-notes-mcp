@@ -7,12 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+## [0.5.0] - 2026-12-24
+
+Arguments that a tool cannot use are errors now, and `delete_note` no longer loses a note that has just gone to Recently Deleted. Some calls that reported success before are refused: read "Changed" first. This version adds no tools.
+
+### Changed
 
 - A list or an object for an argument that has to be text is an error that names the argument, and nothing is done. It counted as not given: `create_note` made a note without its body and reported success, `update_note` changed only the title, and `create_notes_batch` made notes that were `Untitled`, empty or in the default folder. `list_notes` left out the filter, so it answered with the notes of every folder. This holds for every tool, over MCP and with JSON on the standard input of `--cli`. (#54, #35)
 - `list_notes` with a `created_after`, `created_before`, `modified_after` or `modified_before` that it cannot read is an error that names the argument. It left out the filter and answered with the notes of every date, also for a date without a time such as `2030-01-01`. The date needs a time and a time zone, for example `2030-01-01T00:00:00Z`. (#34)
 - `delete_note` no longer removes a note permanently that goes to Recently Deleted, by hand in Notes or by sync, just after the tool read it. It said that `undo` was available, although the note was gone. Now the note stays in Recently Deleted, and the answer has `deleted: false` with a `reason`. When Notes does not tell the folder at that point, the call is an error and nothing is deleted. A note that is in Recently Deleted when the tool reads it is still deleted permanently. (#69)
+
+### Fixed
+
 - `undo` no longer makes a deleted note a second time when the history has two deletes of it. When Notes answered with an error while `undo` made the note again, an older `delete_note` of the same note could make it once more. Now `undo` of the older one answers `undone: false` with the title and body of that time. (#66)
+
+### Known issues
+
+- When Notes answers too late (`-1712`) while `delete_note` looks where the note is, the error does not say that nothing was deleted, or that another `delete_note` can be permanent. If the note went to Recently Deleted in the meantime and Notes is still too slow, another call deletes it for good. After such an error, look in Notes first. Seen with a test double, not in Notes. (#80)
+- When `undo` does not make a note again because of a later delete of it, the `reason` says to look in its folder. If the note was moved between the two deletes, it can be in the folder of the later delete. (#82)
+- Over MCP, an argument that is not text and has a wrong type still counts as not given, for example `"limit": "1"`. (#72)
+- `list_notes` with `created_before` or `modified_before` leaves out the note whose own time is given, because the times that the tools give have no fraction of a second. (#78)
+- `list_notes` with the name of several folders looks at the first one only; `folder_id` names one folder. (#38)
+- With Full Disk Access, `list_folders` and `list_notes` do not have the folders of accounts that Notes shows but that are not in its database. (#37)
+- The folder tools do not accept the id that `list_folders` returns with Full Disk Access. (#22)
+- Without Full Disk Access, some reads ignore filters or return fewer fields (#11), and a note or folder with a tab in its name is left out of the lists (#44).
+- When the server cannot open the Notes database at its start, for whatever reason, it works as if it had no Full Disk Access until it is restarted. (#40)
+- With `--cli`, a value that cannot be used, such as `--limit abc`, is ignored (#49), an option whose value is `-v`, `--version`, `-h`, `--help` or `--setup` is taken for that program option (#50), and JSON on the standard input whose `arguments` is not an object runs the tool without arguments (#74).
+- With 0.1.0, writes to older notes that iCloud had synced from another device were reported to fail with `Can't get note id`. This was not checked again. (#7)
+- The full list is in the [open issues](https://github.com/PsychQuant/che-apple-notes-mcp/issues).
 
 ## [0.4.0] - 2026-12-23
 
