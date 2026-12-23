@@ -26,14 +26,14 @@ final class NotesStoreReader {
 
         // Populate entity ID cache from Z_PRIMARYKEY.
         try loadEntityIDs()
-        storeUUID = loadStoreUUID()
+        storeUUID = try loadStoreUUID()
     }
 
-    private func loadStoreUUID() -> String? {
+    private func loadStoreUUID() throws -> String? {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, SQLQueries.storeUUID, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        guard try nextRow(stmt) else { return nil }
         return columnText(stmt, 0)
     }
 
@@ -53,7 +53,7 @@ final class NotesStoreReader {
         }
         defer { sqlite3_finalize(stmt) }
 
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        while try nextRow(stmt) {
             let ent = sqlite3_column_int(stmt, 0)
             if let namePtr = sqlite3_column_text(stmt, 1) {
                 let name = String(cString: namePtr)
@@ -93,7 +93,7 @@ final class NotesStoreReader {
         try bind(stmt: stmt, name: ":entityID", value: Int64(accountEnt))
 
         var results: [Account] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        while try nextRow(stmt) {
             let pk = sqlite3_column_int64(stmt, 0)
             let name = columnText(stmt, 1) ?? "(unnamed)"
             let ident = columnText(stmt, 2) ?? ""
@@ -114,7 +114,7 @@ final class NotesStoreReader {
         // between them without relying on a string-search anchor. If
         // SQLQueries.listFolders ever drifts from this composition, the
         // listFoldersIsComposableFromBaseAndOrderSuffix test catches it.
-        var sql = lacksHiddenFolderColumn
+        var sql = try lacksHiddenFolderColumn()
             ? SQLQueries.listFoldersBaseWithoutHiddenColumn
             : SQLQueries.listFoldersBase
         if let sharedOnly {
@@ -138,7 +138,7 @@ final class NotesStoreReader {
         try bind(stmt: stmt, name: ":accountEntityID", value: Int64(accountEnt))
 
         var results: [Folder] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        while try nextRow(stmt) {
             results.append(Folder(
                 pk: sqlite3_column_int64(stmt, 0),
                 identifier: columnText(stmt, 1) ?? "",
@@ -156,10 +156,23 @@ final class NotesStoreReader {
 
     /// SQLITE_ERROR is SQLite's answer for a column that is not there. With any
     /// other error the query that names the column runs and reports it.
-    private var lacksHiddenFolderColumn: Bool {
-        sqlite3_table_column_metadata(
+    private func lacksHiddenFolderColumn() throws -> Bool {
+        try refreshSchema()
+        return sqlite3_table_column_metadata(
             db, nil, "ZICCLOUDSYNCINGOBJECT", SQLQueries.hiddenFolderColumn, nil, nil, nil, nil, nil
         ) == SQLITE_ERROR
+    }
+
+    /// SQLite sees that another connection changed the schema only when a
+    /// statement runs. Until then the column metadata is that of the old schema.
+    private func refreshSchema() throws {
+        let sql = "SELECT 1 FROM sqlite_master LIMIT 1"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw NotesSQLiteError.prepareFailed(sql: sql, message: String(cString: sqlite3_errmsg(db)))
+        }
+        defer { sqlite3_finalize(stmt) }
+        _ = try nextRow(stmt)
     }
 
     // MARK: - Notes
@@ -283,7 +296,7 @@ final class NotesStoreReader {
         }
 
         var notes: [Note] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        while try nextRow(stmt) {
             var note = Note(
                 pk: sqlite3_column_int64(stmt, 0),
                 identifier: columnText(stmt, 1) ?? "",
@@ -304,7 +317,7 @@ final class NotesStoreReader {
 
             note.storeUUID = storeUUID
             if options.includeBody {
-                attachBody(to: &note)
+                try attachBody(to: &note)
             }
             notes.append(note)
         }
@@ -374,7 +387,7 @@ final class NotesStoreReader {
         defer { sqlite3_finalize(stmt) }
         try bind(stmt: stmt, name: ":rootIdentifier", value: identifier)
 
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        guard try nextRow(stmt) else { return nil }
 
         return ShareMetadata(
             isShared: true,
@@ -410,7 +423,7 @@ final class NotesStoreReader {
         try bind(stmt: stmt, name: ":noteEntityID", value: Int64(noteEnt))
         try bind(stmt: stmt, name: ":folderEntityID", value: Int64(folderEnt))
 
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        guard try nextRow(stmt) else { return nil }
         return HeuristicRow(
             shared: sqlite3_column_int(stmt, 0) != 0,
             serverShareDataPresent: sqlite3_column_int(stmt, 1) != 0
@@ -462,7 +475,7 @@ final class NotesStoreReader {
         }
 
         var results: [Note] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        while try nextRow(stmt) {
             var note = Note(
                 pk: sqlite3_column_int64(stmt, 0),
                 identifier: columnText(stmt, 1) ?? "",
@@ -488,7 +501,9 @@ final class NotesStoreReader {
 
     // MARK: - Body blob
 
-    private func attachBody(to note: inout Note) {
+    /// A body that cannot be decoded is marked in the note. A read that fails
+    /// is an error, as it is for the note itself.
+    private func attachBody(to note: inout Note) throws {
         if note.isPasswordProtected {
             note.bodyDecodeError = false
             return  // locked → keep body* nil
@@ -506,6 +521,7 @@ final class NotesStoreReader {
             note.bodyText = text
             note.bodyHTML = html
         } catch {
+            if case NotesSQLiteError.stepFailed = error { throw error }
             note.bodyDecodeError = true
         }
     }
@@ -526,7 +542,7 @@ final class NotesStoreReader {
         defer { sqlite3_finalize(stmt) }
         try bind(stmt: stmt, name: ":notePK", value: notePK)
 
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        guard try nextRow(stmt) else { return nil }
         guard let blobPtr = sqlite3_column_blob(stmt, 0) else { return nil }
         let length = sqlite3_column_bytes(stmt, 0)
         let data = Data(bytes: blobPtr, count: Int(length))
@@ -543,6 +559,16 @@ final class NotesStoreReader {
         guard let pRange = id.range(of: "/p", options: .backwards) else { return nil }
         let pkStr = id[pRange.upperBound...]
         return Int64(pkStr)
+    }
+
+    /// True when the statement has another row, false after the last one. Any
+    /// other result is a read that failed, and not the end of the rows.
+    private func nextRow(_ stmt: OpaquePointer?) throws -> Bool {
+        let code = sqlite3_step(stmt)
+        guard code == SQLITE_ROW || code == SQLITE_DONE else {
+            throw NotesSQLiteError.stepFailed(code: code, message: String(cString: sqlite3_errmsg(db)))
+        }
+        return code == SQLITE_ROW
     }
 
     // MARK: - Named parameter binding helpers
