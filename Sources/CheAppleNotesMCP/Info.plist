@@ -7,7 +7,7 @@
     <key>CFBundleName</key>
     <string>CheAppleNotesMCP</string>
     <key>CFBundleVersion</key>
-    <string>0.1.0</string>
+    <string>0.3.0</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>CheAppleNotesMCP needs to automate Notes.app to create, update, and delete your notes.</string>
 </dict>
