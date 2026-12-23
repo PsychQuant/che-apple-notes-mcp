@@ -91,7 +91,7 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 ---
 ### Requirement: Undo SHALL restore what the write changed
 
-After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. The title counts as a part of a body that was replaced, because Notes takes the title from a new body: `undo` of an update that gave a body SHALL restore the title too, also when the call gave no title, and also over a title that was given to the note after the update. `update_note` SHALL change only the parts that the call gives as text; null in an MCP call counts as not given. A call that gives neither a title nor a body SHALL be rejected, with nothing written and nothing recorded. After `create_note`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. `create_notes_batch` SHALL count as one create for each note, so that `undo` reverts one of its notes at a time. When Notes does not tell the folder of the created note, `undo` SHALL delete nothing, return an error and keep the operation; older operations wait behind it until Notes tells the folder. A `redo` SHALL put its operation back in the undo history only when it worked. When its write ended in an error, the requirement on a write whose outcome is not known SHALL say whether the undo history gets a step. When a `redo` ends in an error or is refused, the redo history SHALL be emptied, because its later steps build on the one that did not happen. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
+After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. The title counts as a part of a body that was replaced, because Notes takes the title from a new body: `undo` of an update that gave a body SHALL restore the title too, also when the call gave no title, and also over a title that was given to the note after the update. `update_note` SHALL change only the parts that the call gives as text; null in an MCP call counts as not given. A call that gives neither a title nor a body SHALL be rejected, with nothing written and nothing recorded. After `create_note`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. `create_notes_batch` SHALL count as one create for each note, so that `undo` reverts one of its notes at a time. When Notes does not tell the folder of the created note, `undo` SHALL delete nothing, return an error and keep the operation; older operations wait behind it until Notes tells the folder. A `redo` SHALL put its operation back in the undo history only when it worked. `redo` of an `update_note`, a `delete_note` or a `move_note` is a write of its own: the operation SHALL then hold what the note was like just before the `redo`, so that `undo` restores a change that was made in between, and the later steps of the redo history SHALL stay. When its write ended in an error, the requirement on a write whose outcome is not known SHALL say whether the undo history gets a step. When a `redo` ends in an error or is refused, the redo history SHALL be emptied, because its later steps build on the one that did not happen. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
 
 #### Scenario: Delete is undone
 
@@ -193,6 +193,29 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 - **WHEN** `redo` is called twice, then `undo`
 - **THEN** both `redo` calls answer `redone: false`, `undo` answers `undone: false`, and the note is still in Recently Deleted
 
+#### Scenario: Redo is undone
+
+- **WHEN** `redo` did an operation again and `undo` is called
+- **THEN** the note is as it was just before the `redo`
+
+##### Example: note was changed before the redo
+
+- **GIVEN** note PK 3; one of `update_note` with a title, with a body, or with both, `delete_note`, or `move_note` to `Archive`, and its `undo`; then the title `Edited`, the body `<div>edited</div>` and the folder `Work` given to the note in Notes
+- **WHEN** `redo` and then `undo` are called
+- **THEN** `redo` answers `redone: true` and `undo_available: true`, `undo` answers `undone: true`, and the note has the title `Edited`, the body `<div>edited</div>` and the folder `Work`
+
+##### Example: note is gone after the redo of a delete
+
+- **GIVEN** a `delete_note` that was undone, the same change in Notes, a `redo`, and then a note that was removed from Recently Deleted
+- **WHEN** `undo` is called
+- **THEN** the note that it makes has the title `Edited` and the body `<div>edited</div>` and is in `Work`
+
+##### Example: two changes are done again
+
+- **GIVEN** two `update_note` calls that set the titles `One` and `Two`, both undone
+- **WHEN** `redo`, `redo`, `undo` and `undo` are called
+- **THEN** the titles are `One`, `Two`, `One` and `Groceries`
+
 #### Scenario: Redo meets an error
 
 - **WHEN** Notes answers a `redo` with an error
@@ -218,7 +241,7 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 ---
 ### Requirement: Tools SHALL say when undo cannot restore
 
-The earlier state SHALL be read from Notes and not from the SQLite store, which can lag behind a write. `delete_note`, `update_note` and `move_note` SHALL include `undo_available` in their result. When the earlier state could not be captured, `undo_available` SHALL be `false` with the reason in `undo_unavailable_reason`, and the write SHALL still be carried out. `undo` of such an operation SHALL answer `undone: false` with the reason, change nothing in Notes, and remove the operation from the undo history so that the next `undo` reaches the one before it. When the folder of a deleted note was captured and its content was not, as for a locked note, the result of `delete_note` SHALL say so in `undo_limit`. Deleting a note that is already in Recently Deleted is permanent, so its result SHALL have `undo_available: false`. A note loses its attachments when its body is replaced, and the body that Notes gives does not contain them. `undo_limit` SHALL say so whether or not the note has any: in the results of an `update_note` with undo available and of a `redo` that replace the body, and in the answer of an `undo` that writes a body or makes the note again. With `--cli` every call is a process of its own, so `undo_available` SHALL be `false` there.
+The earlier state SHALL be read from Notes and not from the SQLite store, which can lag behind a write. `delete_note`, `update_note`, `move_note` and a `redo` that worked SHALL include `undo_available` in their result. When the earlier state could not be captured, `undo_available` SHALL be `false` with the reason in `undo_unavailable_reason`, and the write SHALL still be carried out. `undo` of such an operation SHALL answer `undone: false` with the reason, change nothing in Notes, and remove the operation from the undo history so that the next `undo` reaches the one before it. When the folder of a deleted note was captured and its content was not, as for a locked note, the result of `delete_note`, and of its `redo`, SHALL say so in `undo_limit`. Deleting a note that is already in Recently Deleted is permanent, so its result SHALL have `undo_available: false`. A note loses its attachments when its body is replaced, and the body that Notes gives does not contain them. `undo_limit` SHALL say so whether or not the note has any: in the results of an `update_note` and of a `redo` that replace the body, when undo is available, and in the answer of an `undo` that writes a body or makes the note again. With `--cli` every call is a process of its own, so `undo_available` SHALL be `false` there.
 
 #### Scenario: Earlier state is not captured
 
@@ -230,6 +253,12 @@ The earlier state SHALL be read from Notes and not from the SQLite store, which 
 - **GIVEN** Notes answers the read before the write with an error
 - **WHEN** `delete_note`, `update_note` or `move_note` is called, then `undo`
 - **THEN** the write reaches Notes, its result has `undo_available: false` with a reason, `undo` answers `undone: false` with a reason, and `undo` sends nothing to Notes
+
+##### Example: capture fails before a redo
+
+- **GIVEN** an `update_note` with a title, or with a title and a body, or a `move_note`, and its `undo`, and then a Notes that answers reads with an error
+- **WHEN** `redo` is called, and `undo` after Notes recovered
+- **THEN** `redo` does the write and answers `redone: true` and `undo_available: false` with a reason, `undo` answers `undone: false`, and `undo` changes nothing
 
 ##### Example: older operation stays reachable
 
@@ -247,6 +276,12 @@ The earlier state SHALL be read from Notes and not from the SQLite store, which 
 - **GIVEN** Notes reports note PK 3 as password protected
 - **WHEN** `delete_note` is called
 - **THEN** the result has `undo_available: true` and an `undo_limit` text, and `undo` moves the note back
+
+##### Example: note was locked before a redo
+
+- **GIVEN** a `delete_note` that was undone, and a note that was locked after it
+- **WHEN** `redo` is called
+- **THEN** the result has `undo_available: true` and an `undo_limit` text
 
 #### Scenario: Undo could restore less than the caller expects
 
