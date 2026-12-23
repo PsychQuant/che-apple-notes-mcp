@@ -806,7 +806,7 @@ Notes can answer a write with an error, or not in time, after it made the change
 
 - **GIVEN** a Notes that answers with an empty text
 - **WHEN** `create_note`, or `create_notes_batch` with one entry, and then `undo` are called
-- **THEN** the error says that Notes did not give the id and that the note may have been made, and `undo` answers `undone: false`
+- **THEN** the error says that Notes did not give the id and that the note may have been made, and `undo` answers `undone: false`; neither `undo` nor `undo_history` says that Notes answered with an error
 
 ##### Example: nothing to write to
 
