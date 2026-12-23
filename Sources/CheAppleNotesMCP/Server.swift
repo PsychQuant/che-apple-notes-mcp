@@ -379,13 +379,18 @@ final class CheAppleNotesMCPServer {
 
     /// The arguments that the schema of the tool declares as text.
     func textArguments(of tool: String) -> Set<String> {
+        Set(argumentTypes(of: tool).filter { $0.value == "string" }.keys)
+    }
+
+    /// The types that the schema of the tool declares for its arguments.
+    private func argumentTypes(of tool: String) -> [String: String] {
         guard case .object(let schema)? = tools.first(where: { $0.name == tool })?.inputSchema,
               case .object(let properties)? = schema["properties"]
-        else { return [] }
-        return Set(properties.keys.filter { name in
-            guard case .object(let property)? = properties[name] else { return false }
-            return property["type"] == .string("string")
-        })
+        else { return [:] }
+        return properties.compactMapValues { property in
+            guard case .object(let fields) = property, case .string(let type)? = fields["type"] else { return nil }
+            return type
+        }
     }
 
     // MARK: - Handler wiring
@@ -420,6 +425,7 @@ final class CheAppleNotesMCPServer {
             )
         }
         try Self.refuseNotText(textArguments(of: name), in: arguments)
+        try Self.refuseWrongType(argumentTypes(of: name), in: arguments)
         switch name {
         case "list_folders":       return try handleListFolders(arguments)
         case "list_notes":         return try handleListNotes(arguments)
@@ -1170,6 +1176,23 @@ final class CheAppleNotesMCPServer {
             default:
                 continue
             }
+        }
+    }
+
+    /// The tools read a number, a switch and a list only from a value of that type.
+    /// They would take any other value as not given, and answer a wider question.
+    private static func refuseWrongType(_ types: [String: String], in arguments: [String: Value]) throws {
+        for (name, type) in types.sorted(by: { $0.key < $1.key }) {
+            guard let value = arguments[name] else { continue }
+            let expected: String
+            switch (type, value) {
+            case (_, .null), ("integer", .int), ("boolean", .bool), ("array", .array): continue
+            case ("integer", _): expected = "a whole number"
+            case ("boolean", _): expected = "true or false"
+            case ("array", _): expected = "a list"
+            default: continue
+            }
+            throw NotesServerError.invalidArgument("\(name) is not \(expected). Nothing was done.")
         }
     }
 
