@@ -93,7 +93,7 @@ extension NotesScripting {
                 throw UndoUnavailable(reason: reason, content: old)
             case .outcomeUnknown(_, let old):
                 throw UndoUnavailable(
-                    reason: "Notes answered this change with an error, so it is not known whether it was made. undo changed nothing; look at the note. The next undo reverts the change before this one.",
+                    reason: "Notes did not confirm this change, so it is not known whether it was made. undo changed nothing; look at the note. The next undo reverts the change before this one.",
                     content: old
                 )
             }
@@ -121,7 +121,7 @@ extension NotesScripting {
                 return try recreateNote(title: title, bodyHTML: bodyHTML, folderID: folderID)
             } catch where NotesController.mayHaveBeenDone(error) {
                 throw UndoUnavailable(
-                    reason: "Notes answered with an error while the note was made again, so it is not known whether it was made; look in its folder before you make it yourself (\(error.localizedDescription))",
+                    reason: "Notes did not confirm that it made the note again, so it is not known whether it was made; look in its folder before you make it yourself (\(error.localizedDescription))",
                     content: .init(title: title, bodyHTML: bodyHTML),
                     noteMayBeThere: true
                 )

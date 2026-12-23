@@ -225,7 +225,10 @@ private final class NotesThatGiveNoID: FakeNotes {
         let text = try await failure(server, tool, arguments)
         #expect(text.contains("Notes did not give the id of the new note"))
         #expect(text.contains("may have been"))
-        #expect(try await undo(server)["undone"] as? Bool == false)
+        #expect(!(try await server.executeToolCall(name: "undo_history", arguments: [:])).contains("error"), "Notes gave none")
+        let answer = try await undo(server)
+        #expect(answer["undone"] as? Bool == false)
+        #expect((answer["reason"] as? String)?.contains("error") == false)
     }
 
     // spectra-scenario: note-undo / Undo meets an error / new note that Notes was not asked for
@@ -254,6 +257,7 @@ private final class NotesThatGiveNoID: FakeNotes {
         let answer = try await undo(server)
         #expect(answer["undone"] as? Bool == false)
         #expect((answer["reason"] as? String)?.contains("it is not known whether it was made") == true)
+        #expect((answer["reason"] as? String)?.contains("error") == false)
         #expect(try await undo(server)["operation"] as? String == "updated note \(TestStore.noteID)")
     }
 

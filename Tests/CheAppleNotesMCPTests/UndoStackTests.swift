@@ -137,7 +137,7 @@ import Testing
         #expect(stack.history() == [
             "0: moved note new to about p3 only",
             "1: moved note new to about p3 only (undo not available: r)",
-            "2: moved note new to p3 (outcome not known: Notes answered with an error)",
+            "2: moved note new to p3 (outcome not known: Notes did not confirm it)",
         ])
     }
 

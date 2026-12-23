@@ -131,14 +131,17 @@ import Testing
 
     // spectra-scenario: note-undo / Write ends in an error / nothing to write to
     // spectra-scenario: note-undo / Write ends in an error / Notes is not asked
-    @Test(arguments: writes, [-1728, -1743, -600])
+    @Test(arguments: writes, [
+        .executionFailed(number: -1728, message: "No."), .executionFailed(number: -1743, message: "No."),
+        .executionFailed(number: -600, message: "No."), .notCompiled("No."),
+    ] as [NotesController.ControllerError])
     func `A write to nothing, or one that Notes did not get, leaves no step`(
-        write: (tool: String, arguments: [String: Value]), number: Int
+        write: (tool: String, arguments: [String: Value]), error: NotesController.ControllerError
     ) async throws {
         let server = await makeServer()
         _ = try await call(server, "create_note", ["title": "Older"])
 
-        notes.writeError = NotesController.ControllerError.executionFailed(number: number, message: "No.")
+        notes.writeError = error
         let text = try await failure(server, write.tool, write.arguments)
         notes.writeError = nil
         #expect(!text.contains("may have been"))

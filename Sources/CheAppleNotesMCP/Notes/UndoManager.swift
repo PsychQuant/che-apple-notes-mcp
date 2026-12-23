@@ -10,7 +10,7 @@ import Foundation
 /// - `move`   → invert = move back to the source folder, by folder id
 /// - `notCaptured` → cannot be inverted; it keeps its place in the history so
 ///   that undo says so instead of reverting an older operation
-/// - `outcomeUnknown` → Notes answered the write with an error, so it may or may
+/// - `outcomeUnknown` → Notes did not confirm the write, so it may or may
 ///   not have been done; undo says so, and an older operation waits behind it
 ///
 /// The stack is process-local (no persistence). Restarting the server resets
@@ -65,7 +65,7 @@ final class UndoStack {
         var humanDescription: String {
             switch self {
             case .notCaptured(let description, let reason, _): return "\(description.text) (undo not available: \(reason))"
-            case .outcomeUnknown(let description, _): return "\(description.text) (outcome not known: Notes answered with an error)"
+            case .outcomeUnknown(let description, _): return "\(description.text) (outcome not known: Notes did not confirm it)"
             default: return description.text
             }
         }
