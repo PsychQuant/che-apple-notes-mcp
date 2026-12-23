@@ -186,7 +186,7 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | Tool | Description |
 |------|-------------|
 | `undo` | Revert the most recent write (process-local stack) |
-| `redo` | Reapply an undone operation. The delete of a note that is already in Recently Deleted, or whose folder Notes does not tell, is not done again, because it could be permanent: the answer is `redone: false` with a `reason`. After an error, or a redo that is refused, there is nothing left to redo |
+| `redo` | Reapply an undone operation. The next `undo` restores the note as it was just before the `redo`, also when it was changed in Notes since the first `undo`. When Notes does not tell what `undo` would need, such as the folder of a deleted or moved note or the body of a locked one, nothing is changed. The delete of a note that is already in Recently Deleted is not done again either, because it would be permanent. The answer is then `redone: false` with a `reason`, or an error when the note cannot be read. After an error, or a redo that is refused, there is nothing left to redo |
 | `undo_history` | Show the in-memory undo history |
 
 `undo` reads the old state from Notes.app just before each write, and restores it as follows:

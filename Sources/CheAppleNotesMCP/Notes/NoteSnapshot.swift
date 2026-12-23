@@ -126,6 +126,18 @@ extension NotesScripting {
     }
 }
 
+extension UndoStack.Operation {
+    /// What undo of this operation will not bring back, in words for the caller.
+    var undoLimit: String? {
+        switch self {
+        case .update(_, _, _, _, _?): return UndoOutcome.attachmentLimit
+        case .delete(_, _, nil, _):
+            return "The note is locked, so its content could not be captured. undo works only while the note is in Recently Deleted."
+        default: return nil
+        }
+    }
+}
+
 private extension UndoStack.Operation {
     /// The title and body from before the write, when both were captured.
     var oldContent: NoteContent? {
