@@ -51,7 +51,7 @@ The store marks a hidden folder in the column `ZISHIDDENNOTECONTAINER` of `ZICCL
 ---
 ### Requirement: A folder name that matches no folder SHALL be refused
 
-`list_notes` with `folder` looks the folder up by its name, among the folders of `account` if that is given. When there is no such folder, the answer SHALL be an error with the name of the folder, and the name of the account if one was given. It SHALL NOT be a list of notes: notes of other folders would look like the notes of that folder, and an empty list would look like a folder without notes. A `folder`, `folder_id` or `account` that is a list or an object is refused too (specification `mcp-arguments`), so the filter is not left out. When `folder_id` is given, that id counts, and `folder` SHALL NOT be looked at.
+`list_notes` with `folder` looks the folder up by its name, among the folders of `account` if that is given. When there is no such folder, the answer SHALL be an error with the name of the folder, and the name of the account if one was given. It SHALL NOT be a list of notes: notes of other folders would look like the notes of that folder, and an empty list would look like a folder without notes. A `folder`, `folder_id` or `account` that is a list or an object is refused too (specification `mcp-arguments`), so the filter is not left out. When the server reads the store and `folder_id` is given, that id counts, and a `folder` that is text SHALL NOT be used to find the folder.
 
 #### Scenario: No folder has the name
 
@@ -83,14 +83,20 @@ The store marks a hidden folder in the column `ZISHIDDENNOTECONTAINER` of `ZICCL
 
 #### Scenario: Folder is given by name and by id
 
-- **WHEN** `list_notes` is called with `folder_id` and `folder`
-- **THEN** the answer has the notes of the folder with that id, whatever `folder` says
+- **WHEN** the server reads the store, and `list_notes` is called with `folder_id` and with text for `folder`
+- **THEN** the answer has the notes of the folder with that id, whatever that text is
 
 ##### Example: folder and folder_id together
 
 - **GIVEN** the folder store
-- **WHEN** `list_notes` is called with the `folder_id` of `Inbox` and the `folder` `Archive`, and then `Inbx`
-- **THEN** each answer has only `Groceries`
+- **WHEN** `list_notes` is called with the `folder_id` and the `folder` of each row
+- **THEN** the answer has the notes of the row
+
+| `folder_id` of | `folder` | Notes |
+| -------------- | -------- | ----- |
+| `Inbox` | `Archive` | `Groceries` |
+| `Inbox` | `Inbx` | `Groceries` |
+| `Archive` | `Inbox` | none |
 
 ---
 ### Requirement: Folders that are marked for deletion SHALL NOT count as folders
