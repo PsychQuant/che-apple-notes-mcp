@@ -94,18 +94,22 @@ enum NoteScriptBuilder {
             "    set n to note id \(AppleScriptEscape.quote(id))",
             "    set newTitle to \(newTitle.map(AppleScriptEscape.quote) ?? "name of n")"
         ]
-        let body = newBodyHTML.map { ["set body of n to \(AppleScriptEscape.quote($0))"] } ?? []
-        lines += afterFirstChange(body + writeNewTitle + ["return id of n"]) + ["end tell"]
-        return lines.joined(separator: "\n")
+        if let html = newBodyHTML {
+            lines.append("    set body of n to \(AppleScriptEscape.quote(html))")
+            lines += afterFirstChange(writeNewTitle + ["return id of n"])
+        } else {
+            lines += writeNewTitle.map { "    " + $0 } + afterFirstChange(["return id of n"])
+        }
+        return (lines + ["end tell"]).joined(separator: "\n")
     }
 
     /// Error -1728 means that there is no such note or folder, so that nothing was
-    /// done. It does not mean that once a script may have changed something, so
-    /// from there on the script ends in another error.
+    /// done. It does not mean that once a script has changed something, so from
+    /// there on the script ends in another error.
     private static func afterFirstChange(_ lines: [String]) -> [String] {
         ["    try"] + lines.map { "        " + $0 } + [
             "    on error m number e",
-            "        if e is -1728 then error m & \" (error -1728 while the change was being made)\" number -2700",
+            "        if e is -1728 then error m & \" (error -1728 after a part of the change)\" number -2700",
             "        error m number e",
             "    end try"
         ]

@@ -9,22 +9,31 @@ import Testing
 private final class NotesThatStop: FakeNotes {
     /// The error after the first change; nil for a script that ends well.
     var stopsWith: Int?
+    /// Notes answers every write with -1728 and changes nothing.
+    var refusesWrites = false
 
     private func run(_ script: String, on note: StoredNote) throws -> StoredNote {
         let stop = stopsWith.map { "error \"Can't get object.\" number \($0)" } ?? ""
+        let refusal = refusesWrites ? "error \"Can't get object.\" number -1728" : ""
         let source = """
         script store
             property body : \(AppleScriptEscape.quote(note.body))
             property name : \(AppleScriptEscape.quote(note.title))
             on writeBody(t)
+                \(refusal)
                 set my body to t
                 set AppleScript's text item delimiters to {"<div>", "</div>"}
                 set my name to text item 2 of t
             end writeBody
             on writeName(t)
+                \(refusal)
                 \(stop)
                 set my name to t
             end writeName
+            on makeNote()
+                \(refusal)
+                return me
+            end makeNote
             on readID()
                 \(stop)
                 return "id"
@@ -68,12 +77,12 @@ private final class NotesThatStop: FakeNotes {
     }
 
     override func createNote(title: String, bodyHTML: String, folder: String?, account: String?) throws -> String {
-        let id = try super.createNote(title: title, bodyHTML: bodyHTML, folder: folder, account: account)
         let script = NoteScriptBuilder.createNote(title: title, bodyHTML: bodyHTML, folderName: folder, account: account)
-            .replacingOccurrences(of: "make new note with .*", with: "store", options: .regularExpression)
+            .replacingOccurrences(of: "make new note with .*", with: "store's makeNote()", options: .regularExpression)
             .replacingOccurrences(of: "return id of n", with: "store's readID()")
-        _ = try run(script, on: try #require(notes[id]))
-        return try answer(id)
+        _ = try run(script, on: StoredNote(title: title, body: bodyHTML, folderID: TestStore.inboxID))
+        guard !refusesWrites else { return try answer("") }
+        return try answer(super.createNote(title: title, bodyHTML: bodyHTML, folder: folder, account: account))
     }
 }
 
@@ -149,5 +158,40 @@ private final class NotesThatStop: FakeNotes {
         let after = notes.notes
         #expect(try await undo(server)["undone"] as? Bool == false)
         #expect(notes.notes == after)
+    }
+
+    // spectra-scenario: note-undo / Write ends in an error / nothing to write to
+    @Test(arguments: [
+        ("update_note", ["id": .string(TestStore.noteID), "title": "New", "body_html": "<div>bread</div>"]),
+        ("update_note", ["id": .string(TestStore.noteID), "title": "New"]),
+        ("update_note", ["id": .string(TestStore.noteID), "body_html": "<div>bread</div>"]),
+        ("create_note", ["title": "New"]),
+        ("create_notes_batch", ["notes": [["title": "New"]]]),
+    ] as [(String, [String: Value])])
+    func `A script whose first write is refused leaves no step`(tool: String, arguments: [String: Value]) async throws {
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await server.executeToolCall(name: "create_note", arguments: ["title": "Older"])
+        let before = notes.notes
+        notes.refusesWrites = true
+        let text = try await failure(server, tool, arguments)
+        #expect(text.contains("AppleScript error -1728"))
+        #expect(!text.contains("may have been"))
+        #expect(notes.notes == before)
+        #expect(try await undo(server)["operation"] as? String == "created note x-coredata://STORE-1/ICNote/p101")
+    }
+
+    // spectra-scenario: note-undo / Undo meets an error / undo is refused before it changes anything
+    @Test(arguments: [["title": "New"], ["body_html": "<div>bread</div>"]] as [[String: Value]])
+    func `An undo whose first write is refused gives the old content back`(changes: [String: Value]) async throws {
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
+        _ = try await server.executeToolCall(
+            name: "update_note", arguments: changes.merging(["id": .string(TestStore.noteID)]) { $1 }
+        )
+        notes.refusesWrites = true
+        let answer = try await undo(server)
+        #expect(answer["undone"] as? Bool == false)
+        #expect(answer["captured_title"] as? String == "Groceries")
+        #expect(answer["captured_body_html"] as? String == "<div>Groceries</div><div>milk</div>")
+        #expect(try await undo(server)["reason"] as? String == "stack empty")
     }
 }

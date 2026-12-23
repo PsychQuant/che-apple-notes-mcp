@@ -163,7 +163,7 @@ The batch tools take their items one at a time, in the order given, and stop at 
 | `move_notes_batch` | The ids in `moved`, `failed` and `not_tried` |
 | `delete_notes_batch` | The ids in `deleted`, `already_in_recently_deleted`, `failed` and `not_tried` |
 
-The error says when the item that failed may have been done all the same: Notes was asked to do it, and the reason is not that the note or the folder does not exist. The ids are the ones that Notes uses, also when the call gave a UUID. A call with an id or an entry that is not valid does nothing, and its error has no JSON object.
+The error says when the item that failed may have been done all the same: Notes was asked to do it, and it did not say before the first change that the note or the folder does not exist. The ids are the ones that Notes uses, also when the call gave a UUID. A call with an id or an entry that is not valid does nothing, and its error has no JSON object.
 </details>
 
 <details>
