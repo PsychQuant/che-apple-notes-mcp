@@ -1,0 +1,16 @@
+## ADDED Requirements
+
+### Requirement: An empty list from Notes SHALL be an empty answer
+
+Without a store that it can read, for example without Full Disk Access, the server gets the lists of `list_notes` and `list_folders` from Notes. When Notes answers with an empty list, the answer of the tool SHALL be an empty list, and the server SHALL go on.
+
+#### Scenario: Notes has nothing to list
+
+- **WHEN** the server has no store, and Notes answers a read tool with an empty list
+- **THEN** the answer of the tool is an empty list, and the server takes the next call
+
+##### Example: folder without notes
+
+- **GIVEN** a server without a store, and Notes, which answers with an empty list
+- **WHEN** `list_notes` is called with `folder` `Inbox`, and then `list_folders`
+- **THEN** both answers are `[]`
