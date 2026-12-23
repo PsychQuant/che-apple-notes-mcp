@@ -288,9 +288,9 @@ enum NoteScriptBuilder {
         """
     }
 
-    /// Single-roundtrip metadata + body fetch. Returns a list of text items, not
-    /// tab-separated text, because a body can contain a tab: title, body_html,
-    /// creation_date, modification_date, folder_name, account_name, shared,
+    /// Single-roundtrip metadata + body fetch. Returns a list, not tab-separated
+    /// text, because a body can contain a tab: title, body_html,
+    /// creation_date, modification_date (dates), folder_name, account_name, shared,
     /// folder_id, locked, folder_is_top_level (empty when not known).
     ///
     /// The container of a note in a nested folder is a folder whose container is
