@@ -53,7 +53,7 @@ With `--cli` and options, the schema of the tool tells which arguments are text.
 #### Scenario: Value is an option of the program
 
 - **WHEN** one of `--version`, `-v`, `--help`, `-h` and `--setup` comes after `--cli`
-- **THEN** it belongs to the tool where it is the value of an option, and to the program in any other place
+- **THEN** it belongs to the tool where it is the value of an option of a tool that is named, and to the program in any other place
 
 ##### Example: note with such a title
 
@@ -64,7 +64,7 @@ With `--cli` and options, the schema of the tool tells which arguments are text.
 ##### Example: the five in another place
 
 - **GIVEN** the command line of the program
-- **WHEN** one of the five is alone, before `--cli list_notes`, in the place of the tool, after `--cli list_notes`, or after `--cli list_notes --limit 5`
+- **WHEN** one of the five is alone, before `--cli list_notes`, in the place of the tool, after `--cli --limit`, after `--cli list_notes`, or after `--cli list_notes --limit 5`
 - **THEN** the program shows the version, shows the help or runs the setup, as the word says
 
 #### Scenario: Text looks like something else
