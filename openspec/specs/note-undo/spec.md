@@ -15,7 +15,7 @@ Defines which note identifiers the tools accept and what `undo` restores after `
 
 ### Requirement: Note tools SHALL accept the ids that the read tools return
 
-The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` return SHALL be the store-form id, or the note UUID when the store does not tell its own UUID. `get_note`, `update_note`, `delete_note`, `move_note`, `prepare_share_note`, `move_notes_batch` and `delete_notes_batch` SHALL accept a store-form id, a note UUID, and an account-form id whose account owns the note with that PK, and SHALL hand the store-form id to Notes. An `x-coredata` id that is none of these SHALL be handed to Notes unchanged, because accounts outside iCloud use other stores and entity names. `get_share_metadata` SHALL accept the same forms for a note in the store. The batch tools SHALL hand each note to Notes once, however often and in whatever form it is named, because deleting a note a second time removes it permanently. Notes takes an id in any letter case, so ids that differ only in letter case SHALL count as one. An id of a folder or an account SHALL be rejected before anything is written, also when something follows its PK and in any letter case. An id that has a character outside printable ASCII SHALL be rejected the same way: no id of Notes has one, and AppleScript leaves some of them out, so that Notes would get another id than the one that was checked. Without a readable store, a UUID SHALL be rejected with the Full Disk Access message.
+The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` return SHALL be the store-form id, or the note UUID when the store does not tell its own UUID. `get_note`, `update_note`, `delete_note`, `move_note`, `prepare_share_note`, `move_notes_batch` and `delete_notes_batch` SHALL accept a store-form id, a note UUID, and an account-form id whose account owns the note with that PK, and SHALL hand the store-form id to Notes. An `x-coredata` id that is none of these SHALL be handed to Notes unchanged, because accounts outside iCloud use other stores and entity names. `get_share_metadata` SHALL accept the same forms for a note in the store. The batch tools SHALL hand each note to Notes once, however often and in whatever form it is named, because deleting a note a second time removes it permanently. Notes takes an id in any letter case, so two ids that would reach Notes and differ only in letter case SHALL count as one. An id of a folder or an account SHALL be rejected before anything is written, also when something follows its PK and in any letter case. The tools that hand an id to Notes SHALL reject one that has a character outside printable ASCII the same way: no id of Notes has one, and AppleScript leaves some of them out, so that Notes would get another id than the one that was checked. Without a readable store, a UUID SHALL be rejected with the Full Disk Access message.
 
 #### Scenario: Id from a list is used for a write
 
@@ -33,6 +33,7 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 | the `id` in the `list_notes` output | `x-coredata://STORE-1/ICNote/p3` |
 | `NOTE-3` | `x-coredata://STORE-1/ICNote/p3` |
 | `x-coredata://ACCT-1/ICNote/p3` | `x-coredata://STORE-1/ICNote/p3` |
+| `X-COREDATA://STORE-1/ICNote/p3` | `X-COREDATA://STORE-1/ICNote/p3` |
 | `x-coredata://OTHER/ICNote/p3` | `x-coredata://OTHER/ICNote/p3` |
 | `x-coredata://OTHER/IMAPNote/p3` | `x-coredata://OTHER/IMAPNote/p3` |
 
@@ -90,7 +91,7 @@ The `id` that `list_notes`, `list_notes_quick`, `search_notes` and `get_note` re
 ---
 ### Requirement: Undo SHALL restore what the write changed
 
-After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. `update_note` SHALL change only the parts that the call gives as text; null counts as not given. A call that gives neither a title nor a body SHALL be rejected, with nothing written and nothing recorded. After `create_note`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. `create_notes_batch` SHALL count as one create for each note, so that `undo` reverts one of its notes at a time. When Notes does not tell the folder of the created note, `undo` SHALL delete nothing, return an error and keep the operation; older operations wait behind it until Notes tells the folder. A `redo` SHALL put its operation back in the undo history only when it worked, as a write is recorded only when Notes reports no error. When a `redo` ends in an error or is refused, the redo history SHALL be emptied, because its later steps build on the one that did not happen. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
+After `delete_note`, `undo` SHALL move the note from Recently Deleted back to the folder it was in, keeping its id. When the note no longer exists, `undo` SHALL create a note from the captured body in the same folder, and the answer SHALL carry the new id. After `update_note`, `undo` SHALL restore the title and the body that the call changed, and SHALL NOT write a part that the call did not change. `update_note` SHALL change only the parts that the call gives as text; null in an MCP call counts as not given. A call that gives neither a title nor a body SHALL be rejected, with nothing written and nothing recorded. After `create_note`, `undo` SHALL move the created note to Recently Deleted, and SHALL NOT delete a note that is already there. `create_notes_batch` SHALL count as one create for each note, so that `undo` reverts one of its notes at a time. When Notes does not tell the folder of the created note, `undo` SHALL delete nothing, return an error and keep the operation; older operations wait behind it until Notes tells the folder. A `redo` SHALL put its operation back in the undo history only when it worked, as a write is recorded only when Notes reports no error. When a `redo` ends in an error or is refused, the redo history SHALL be emptied, because its later steps build on the one that did not happen. After `move_note`, `undo` SHALL move the note to the folder it came from, identified by folder id.
 
 #### Scenario: Delete is undone
 
@@ -125,6 +126,19 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 - **GIVEN** note PK 3 with title `Groceries`
 - **WHEN** `update_note` sets only title `Changed`, then `undo` is called
 - **THEN** the title is `Groceries` and the body was not written
+
+##### Example: titles that AppleScript takes for equal
+
+- **GIVEN** note PK 3 with the old title of a row
+- **WHEN** `update_note` sets the new title, then `undo` is called
+- **THEN** the note has the old title, character by character
+
+| Old title | New title |
+| --------- | --------- |
+| `Budget…` | `Budget...` |
+| `（草稿）` | `(草稿)` |
+| `メモ` | `めも` |
+| `ＡＢＣ` | `ABC` |
 
 ##### Example: body is null
 
@@ -321,7 +335,7 @@ Every tool that changes notes or folders, and `undo`, `redo` and `undo_history`,
 ---
 ### Requirement: get_note SHALL say what it cannot give without the store
 
-When the answer of `get_note` comes from AppleScript, `folder` SHALL be the folder that holds the note and `account` the account that holds that folder, also for a folder inside a folder; both SHALL be empty when Notes does not tell them. A body SHALL be returned whatever characters it has. The answer SHALL have `locked`; for a locked note it SHALL have no `body_html` and no `body_text`, so that it does not look like an empty note.
+When the answer of `get_note` comes from AppleScript, `folder` SHALL be the folder that holds the note and `account` the account that holds that folder, also for a folder inside a folder; both SHALL be empty when Notes does not tell them or answers the question with an error. A body SHALL be returned whatever characters it has. The answer SHALL have `locked`; for a locked note it SHALL have no `body_html` and no `body_text`, so that it does not look like an empty note.
 
 #### Scenario: Store is not readable
 
@@ -333,6 +347,12 @@ When the answer of `get_note` comes from AppleScript, `folder` SHALL be the fold
 - **GIVEN** no readable store, and Notes reports note PK 3 as password protected
 - **WHEN** `get_note` is called with `x-coredata://STORE-1/ICNote/p3`
 - **THEN** the answer has `locked: true`, the title, and neither `body_html` nor `body_text`
+
+##### Example: folder cannot be read
+
+- **GIVEN** no readable store, and a Notes that answers the question for the folder of note PK 3 with error -1728
+- **WHEN** `get_note` is called with `x-coredata://STORE-1/ICNote/p3`
+- **THEN** the answer has the title, and `folder` and `account` are empty
 
 ##### Example: body with a tab
 
