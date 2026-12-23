@@ -97,7 +97,7 @@ The schema of a tool tells which arguments are text. When such an argument arriv
 ---
 ### Requirement: An argument with another type than its schema declares SHALL be refused
 
-The schema of a tool tells which arguments are a whole number, a switch (`true` or `false`) or a list. When such an argument arrives as anything else, the call SHALL be answered with an error that names the argument and says that it is not a whole number, not `true` or `false`, or not a list, and the tool SHALL NOT run, so nothing is written and nothing is read. A text SHALL NOT be read as one of these, also when it looks like one, for example `"1"`. Null still counts as not given. This holds for an MCP call and for `--cli`. What the entries of a list have to be is not part of this requirement.
+The schema of a tool tells which arguments are a whole number, a switch (`true` or `false`) or a list. When such an argument arrives as anything else, the call SHALL be answered with an error that names the argument and says that it is not a whole number, not `true` or `false`, or not a list, and the tool SHALL NOT run, so nothing is written and nothing is read. A text SHALL NOT be read as one of these, also when it looks like one, for example `"1"`. Null still counts as not given. This holds for an MCP call and for `--cli`. A number that JSON writes with an empty fraction, such as `5.0`, arrives as the whole number and SHALL be accepted; the value of an option of `--cli` is read as typed, so there `5.0` is refused. An entry of `keywords` that is a list or an object SHALL be refused in the same way, with its place, for example `keywords[1]`; a number, `true` or `false` counts as its text there, and null is left out. The entries of `notes` and `ids` have requirements of their own.
 
 #### Scenario: Argument has another type
 
@@ -124,6 +124,17 @@ The schema of a tool tells which arguments are a whole number, a switch (`true` 
 | `search_notes` | `limit` | `shared` | `keywords` |
 | `create_notes_batch` | | | `notes` |
 | `move_notes_batch`, `delete_notes_batch` | | | `ids` |
+
+#### Scenario: Keyword is a list or an object
+
+- **WHEN** `search_notes` is called and an entry of `keywords` is a list or an object
+- **THEN** the answer is an error that names the entry, and nothing is searched
+
+##### Example: object among the keywords
+
+- **GIVEN** the test store, with the note `Groceries`
+- **WHEN** `search_notes` is called with the `keywords` `["Groceries", {"a": "Groceries"}]` and `["Groceries", ["Groceries"]]`, over MCP, with the option `--keywords` and with JSON on the standard input
+- **THEN** each call is the error `keywords[1] is not text. Nothing was done.`
 
 #### Scenario: Argument has its type or is null
 
