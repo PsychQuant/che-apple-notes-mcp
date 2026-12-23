@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- An argument that has to be a number, a switch or a list and has another type is an error that names the argument, and nothing is done. It counted as not given, so `list_notes` with `"limit": "1"` answered with every note. This holds for `limit`, `pinned`, `locked`, `shared`, `include_body`, `keywords`, `notes` and `ids`, over MCP and with `--cli`, where for example `--limit abc` and `--pinned 1` are refused now. A client that sends a number as text has to send it as a number. (#72)
+
 ### Fixed
 
 - When Notes answers too late (`-1712`), or fails in another way, while `delete_note` looks where the note is, the error now says that nothing was deleted and that another `delete_note` could delete the note permanently. It had only the number. (#80)
