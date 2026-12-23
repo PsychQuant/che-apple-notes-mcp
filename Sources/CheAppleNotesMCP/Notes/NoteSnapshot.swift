@@ -92,7 +92,7 @@ extension NotesScripting {
             return nil
         } catch let error as NotesController.ControllerError where error.isNoSuchObject {
             if try noteExists(id: id) {
-                throw UndoUnavailable(reason: "the folder of the note no longer exists; the note is still in Recently Deleted")
+                throw UndoUnavailable(reason: "the folder of the note no longer exists; the note itself still exists")
             }
             guard let bodyHTML else {
                 throw UndoUnavailable(reason: "the note is no longer in Recently Deleted and its content was not captured")

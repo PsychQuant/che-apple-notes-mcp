@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_note` finds the id that `create_note` returns in SQLite, so with Full Disk Access its `body_html` is the SQLite approximation, without formatting, and can lag a few seconds behind a write.
 - `get_note` without Full Disk Access returns `locked` and leaves out the body of a locked note. `account` is the account, also for a note in a folder inside a folder, and a body can contain a tab.
 - `get_share_metadata` also takes the `id` of a note.
-- `undo` returns `undone: false` with a `reason` when the old state cannot be restored. An error that can pass, such as a timeout or a created note whose folder Notes does not tell, keeps the operation so that `undo` can be tried again. When the note is gone, the answer has its old title and body.
+- `undo` returns `undone: false` with a `reason` when the old state cannot be restored. An error that can pass, such as a timeout or a created note whose folder Notes does not tell, keeps the operation so that `undo` can be tried again. When a note that was updated or deleted is gone, the answer has its old title and body, if they could be read.
 - Note tools also accept the note's `uuid`, and reject folder and account ids and ids with a character outside printable ASCII.
 - `update_note` without a title and a body is an error. It answered `updated: true` and changed nothing.
 

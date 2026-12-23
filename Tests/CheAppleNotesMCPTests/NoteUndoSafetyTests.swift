@@ -256,6 +256,19 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(undone["captured_body_html"] as? String == "<div>Groceries</div><div>milk</div>")
     }
 
+    @Test func `A recovered note is not said to be in Recently Deleted`() async throws {
+        let server = await makeServer()
+        _ = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])
+        notes.notes[TestStore.noteID]?.folderID = TestStore.archiveID
+        notes.folders[TestStore.inboxID] = nil
+
+        let undone = try await call(server, "undo")
+        #expect(undone["undone"] as? Bool == false)
+        #expect((undone["reason"] as? String)?.contains("folder of the note no longer exists") == true)
+        #expect((undone["reason"] as? String)?.contains("Recently Deleted") == false)
+        #expect(notes.notes[TestStore.noteID]?.folderID == TestStore.archiveID)
+    }
+
     @Test func `The old content is returned when an updated note is gone`() async throws {
         let server = await makeServer()
         _ = try await update(server, ["title": .string("Changed")])
