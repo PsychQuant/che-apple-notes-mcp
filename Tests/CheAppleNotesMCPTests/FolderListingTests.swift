@@ -93,6 +93,19 @@ import Testing
         )
     }
 
+    // spectra-scenario: notes-store-reading / Filter is not text / filter that is not text
+    @Test(arguments: ["folder", "folder_id", "account"], [["Inbx"], [2024], ["name": "Inbx"]] as [Value])
+    func listNotesRefusesAFilterThatIsNotText(name: String, value: Value) async throws {
+        try await expectRefusal([name: value], "\(name) is not text. Nothing was done.", on: makeServer())
+    }
+
+    // spectra-scenario: notes-store-reading / Folder is given by name and by id / folder and folder_id together
+    @Test(arguments: [("FOLDER-2", "Archive", ["Groceries"]), ("FOLDER-2", "Inbx", ["Groceries"]), ("FOLDER-4", "Inbox", [])])
+    func listNotesTakesTheFolderIDBeforeTheName(id: String, folder: String, titles: [String]) async throws {
+        let notes = try await call("list_notes", ["folder_id": .string(id), "folder": .string(folder)], on: makeServer())
+        #expect(Array(notes.keys) == titles)
+    }
+
     /// `list_notes` with these arguments answers with this error, not with notes.
     private func expectRefusal(
         _ arguments: [String: Value], _ message: String, on server: CheAppleNotesMCPServer
