@@ -986,6 +986,7 @@ final class CheAppleNotesMCPServer {
         }
         do {
             let outcome = try applescript.revert(op)
+            if let id = op.noteID, let newID = outcome.newID { undoStack.replaceNote(id, with: newID) }
             undoStack.completeUndo()
             sqlite?.checkpoint()
             var result: [String: Any] = ["undone": true, "operation": op.humanDescription]

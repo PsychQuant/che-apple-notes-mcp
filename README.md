@@ -193,7 +193,7 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 
 | Write | What `undo` does |
 |-------|------------------|
-| `delete_note` | Moves the same note from Recently Deleted back to its folder, attachments included. If the note is no longer there, it makes a new note with the old title and body; `restored_as` is the new id. The new note has no attachments, and its creation date is the time of the undo. |
+| `delete_note` | Moves the same note from Recently Deleted back to its folder, attachments included. If the note is no longer there, it makes a new note with the old title and body; `restored_as` is the new id, and the other steps of the undo and redo history that are about the note go on with it. The new note has no attachments, and its creation date is the time of the undo. |
 | `update_note` | Writes back the old title and body, whichever the update changed, also over an edit that was made after the update. After an update that gave a body it writes the title back too, because Notes takes the title from a new body. Replacing a body removes the attachments of the note, and undo does not bring them back. `undo_limit` says so with every replaced body, whether or not the note had attachments. |
 | `move_note` | Moves the note back to its old folder, found by id. |
 | `create_note` | Moves the created note to Recently Deleted. A note that is already there stays there. When Notes does not tell the folder of the note, `undo` returns an error and can be called again. |
