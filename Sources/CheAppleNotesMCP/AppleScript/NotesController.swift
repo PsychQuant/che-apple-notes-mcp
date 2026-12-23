@@ -10,6 +10,8 @@ final class NotesController {
     enum ControllerError: LocalizedError {
         case executionFailed(number: Int, message: String)
         case unexpectedResult(String)
+        /// The script has an error of its own, so none of it was run.
+        case notCompiled(String)
 
         var errorDescription: String? {
             switch self {
@@ -17,6 +19,8 @@ final class NotesController {
                 return "AppleScript error \(number): \(message)"
             case .unexpectedResult(let detail):
                 return "Unexpected AppleScript result: \(detail)"
+            case .notCompiled(let message):
+                return "AppleScript did not compile, and nothing was done: \(message)"
             }
         }
 
@@ -28,10 +32,18 @@ final class NotesController {
         }
     }
 
-    /// Notes can fail after it did what was asked, so every error leaves a doubt
-    /// except that there is no such note or folder.
+    /// The errors that a request can have only when Notes did not do it: there is
+    /// no such note or folder, macOS does not let this process ask Notes, Notes is
+    /// not running. A script that did a part already ends in another error.
+    static let errorsBeforeAnyChange: Set = [-1728, -1743, -600]
+
+    /// Notes can fail after it did what was asked, so every other error leaves a doubt.
     static func mayHaveBeenDone(_ error: Error) -> Bool {
-        (error as? ControllerError)?.isNoSuchObject != true
+        switch error as? ControllerError {
+        case .notCompiled: return false
+        case .executionFailed(let number, _): return !errorsBeforeAnyChange.contains(number)
+        case .unexpectedResult, nil: return true
+        }
     }
 
     // MARK: - Run
@@ -57,10 +69,10 @@ final class NotesController {
     }
 
     static func execute(_ source: String) throws -> NSAppleEventDescriptor {
-        guard let script = NSAppleScript(source: source) else {
-            throw ControllerError.unexpectedResult("failed to compile AppleScript")
-        }
         var error: NSDictionary?
+        guard let script = NSAppleScript(source: source), script.compileAndReturnError(&error) else {
+            throw ControllerError.notCompiled((error?[NSAppleScript.errorMessage] as? String) ?? "unknown")
+        }
         let result = script.executeAndReturnError(&error)
         if let error {
             let number = (error[NSAppleScript.errorNumber] as? Int) ?? -1
@@ -134,8 +146,16 @@ final class NotesController {
 
     // MARK: - Notes (write)
 
+    /// An empty id names no note, and a step of the undo history with it could
+    /// never be undone. The note is there, so this is not a note that was not made.
+    private func newNoteID(_ source: String) throws -> String {
+        let id = try runReturningString(source)
+        guard !id.isEmpty else { throw ControllerError.unexpectedResult("Notes did not give the id of the new note") }
+        return id
+    }
+
     func createNote(title: String, bodyHTML: String, folder: String?, account: String?) throws -> String {
-        try runReturningString(NoteScriptBuilder.createNote(
+        try newNoteID(NoteScriptBuilder.createNote(
             title: title, bodyHTML: bodyHTML, folderName: folder, account: account
         ))
     }
@@ -270,7 +290,7 @@ final class NotesController {
     }
 
     func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
-        try runReturningString(NoteScriptBuilder.recreateNote(
+        try newNoteID(NoteScriptBuilder.recreateNote(
             title: title, bodyHTML: bodyHTML, folderID: folderID
         ))
     }

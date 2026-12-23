@@ -683,7 +683,7 @@ final class CheAppleNotesMCPServer {
         let folder = args["folder"]?.stringValue
         let account = args["account"]?.stringValue
 
-        let id = try change(Self.unnamedCreate, old: nil) {
+        let id = try change(.unnamedCreate, old: nil) {
             try applescript.createNote(title: title, bodyHTML: bodyHTML, folder: folder, account: account)
         }
         undoStack.record(.create(id: id))
@@ -708,7 +708,7 @@ final class CheAppleNotesMCPServer {
         }
 
         let before = readBeforeWrite(id)
-        _ = try change("updated note \(id)", old: before) {
+        _ = try change(.updated(id), old: before) {
             try applescript.updateNote(id: id, newTitle: newTitle, newBodyHTML: newBodyHTML)
         }
         return finishWrite(
@@ -720,7 +720,7 @@ final class CheAppleNotesMCPServer {
     private func updateOperation(
         id: String, newTitle: String?, newBodyHTML: String?, before: Result<NoteSnapshot, Error>
     ) -> UndoStack.Operation {
-        undoable("updated note \(id)", before) { before in
+        undoable(.updated(id), before) { before in
             if newBodyHTML != nil && before.bodyHTML == nil {
                 throw UndoUnavailable(reason: "the note is locked, so its content could not be read before the change")
             }
@@ -735,7 +735,7 @@ final class CheAppleNotesMCPServer {
         let id = try requireNoteID(args)
         let before = readBeforeWrite(id)
         var outcome = NotesController.DeleteOutcome.deleted
-        try change("deleted note \(id)", old: before) {
+        try change(.deleted(id), old: before) {
             // Deleting a note that is in Recently Deleted is permanent. That is done only
             // when the note was read there, or when Notes did not tell where it is.
             if (try? before.get())?.isInRecentlyDeleted == false {
@@ -767,7 +767,7 @@ final class CheAppleNotesMCPServer {
     }
 
     private func deleteOperation(id: String, before: Result<NoteSnapshot, Error>) -> UndoStack.Operation {
-        undoable("deleted note \(id)", before) { before in
+        undoable(.deleted(id), before) { before in
             guard let folderID = before.folderID, let isGone = before.isInRecentlyDeleted else { throw Self.folderUnknown }
             if isGone { throw Self.alreadyGone }
             return .delete(
@@ -781,7 +781,7 @@ final class CheAppleNotesMCPServer {
         let folder = try requireString(args, "folder")
         let account = args["account"]?.stringValue
 
-        let description = "moved note \(id) to \(folder)"
+        let description = UndoStack.Description.moved(id, to: folder)
         // A move loses no content, so the note is read only for undo.
         let operation = !keepsUndoHistory ? .notCaptured(description: description, reason: Self.noHistory)
             : moveOperation(id: id, toFolder: folder, account: account, before: readBeforeWrite(id))
@@ -792,7 +792,7 @@ final class CheAppleNotesMCPServer {
     private func moveOperation(
         id: String, toFolder folder: String, account: String?, before: Result<NoteSnapshot, Error>
     ) -> UndoStack.Operation {
-        undoable("moved note \(id) to \(folder)", before) { before in
+        undoable(.moved(id, to: folder), before) { before in
             guard let folderID = before.folderID else { throw Self.folderUnknown }
             return .move(id: id, fromFolderID: folderID, toFolder: folder, toAccount: account)
         }
@@ -812,7 +812,7 @@ final class CheAppleNotesMCPServer {
     /// Build the operation that undo needs from what the note was like before
     /// the write, or record why undo is not available.
     private func undoable(
-        _ description: String, _ before: Result<NoteSnapshot, Error>, _ make: (NoteSnapshot) throws -> UndoStack.Operation
+        _ description: UndoStack.Description, _ before: Result<NoteSnapshot, Error>, _ make: (NoteSnapshot) throws -> UndoStack.Operation
     ) -> UndoStack.Operation {
         do {
             return try make(before.get())
@@ -824,15 +824,12 @@ final class CheAppleNotesMCPServer {
         }
     }
 
-    /// Notes gives the id of a new note only with an answer that is not an error.
-    private static let unnamedCreate = "created a note"
-
     /// Ask Notes for one change. When it answers with an error, the change may
     /// have been made: the history then keeps a step for it, so that undo does
     /// not pass over it to an older change, and the error says so.
     /// - Parameter old: the note before the change; nil when the change cannot lose its content.
     private func change<T>(
-        _ description: String, old: Result<NoteSnapshot, Error>?, _ write: () throws -> T
+        _ description: UndoStack.Description, old: Result<NoteSnapshot, Error>?, _ write: () throws -> T
     ) throws -> T {
         do {
             return try write()
@@ -966,7 +963,7 @@ final class CheAppleNotesMCPServer {
                 undoStack.record(.create(id: id))
                 ids.append(id)
             } catch {
-                if NotesController.mayHaveBeenDone(error) { undoStack.record(.outcomeUnknown(description: Self.unnamedCreate, old: nil)) }
+                if NotesController.mayHaveBeenDone(error) { undoStack.record(.outcomeUnknown(description: .unnamedCreate, old: nil)) }
                 throw stopped(
                     "create_notes_batch", at: "notes[\(index)]", error,
                     ["ids": ids, "count": ids.count, "failed_index": index]
@@ -1132,7 +1129,7 @@ final class CheAppleNotesMCPServer {
         if case .notCaptured(_, let reason, _) = operation {
             throw Self.nothingRedone(UndoUnavailable(reason: reason))
         }
-        try change(operation.humanDescription, old: old.map { .success($0) }, write)
+        try change(operation.description, old: old.map { .success($0) }, write)
     }
 
     private static func nothingRedone(_ cause: UndoUnavailable) -> UndoUnavailable {
@@ -1336,10 +1333,15 @@ extension Value {
         case .data:
             return path
         case .array(let items):
-            return items.enumerated().lazy.compactMap { $1.pathOfData(from: "\(path)[\($0)]") }.first
+            for (index, item) in items.enumerated() {
+                if let found = item.pathOfData(from: "\(path)[\(index)]") { return found }
+            }
+            return nil
         case .object(let fields):
-            return fields.sorted { $0.key < $1.key }.lazy
-                .compactMap { $1.pathOfData(from: path.isEmpty ? $0 : "\(path).\($0)") }.first
+            for (name, value) in fields.sorted(by: { $0.key < $1.key }) {
+                if let found = value.pathOfData(from: path.isEmpty ? name : "\(path).\(name)") { return found }
+            }
+            return nil
         default:
             return nil
         }

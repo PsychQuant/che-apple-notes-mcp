@@ -165,7 +165,7 @@ The batch tools take their items one at a time, in the order given, and stop at 
 | `move_notes_batch` | The ids in `moved`, `failed` and `not_tried` |
 | `delete_notes_batch` | The ids in `deleted`, `already_in_recently_deleted`, `failed` and `not_tried` |
 
-The error says when the item that failed may have been done all the same: Notes was asked to do it, and it did not say before the first change that the note or the folder does not exist. The ids are the ones that Notes uses, also when the call gave a UUID. A call with an id or an entry that is not valid does nothing, and its error has no JSON object.
+The error says when the item that failed may have been done all the same: Notes was asked to do it, and the error does not say that nothing was done. The ids are the ones that Notes uses, also when the call gave a UUID. A call with an id or an entry that is not valid does nothing, and its error has no JSON object.
 </details>
 
 <details>
@@ -188,7 +188,7 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | Tool | Description |
 |------|-------------|
 | `undo` | Revert the most recent write (process-local stack) |
-| `redo` | Reapply an undone operation. The next `undo` restores the note as it was just before the `redo`, also when it was changed in Notes since the first `undo`. When Notes does not tell what `undo` would need, such as the folder of a deleted or moved note or the body of a locked one, nothing is changed. The delete of a note that is already in Recently Deleted is not done again either, because it would be permanent. The answer is then `redone: false` with a `reason`, or an error when the note cannot be read. After an error, or a redo that is refused, there is nothing left to redo |
+| `redo` | Reapply an undone operation. The next `undo` restores the note as it was just before the `redo`, also when it was changed in Notes since the first `undo`. When Notes does not tell what `undo` would need, such as the folder of a deleted or moved note, or the body of a locked note that the `redo` would replace, nothing is changed. The delete of a note that is already in Recently Deleted is not done again either, because it would be permanent. The answer is then `redone: false` with a `reason`, or an error when the note cannot be read. After an error, or a redo that is refused, there is nothing left to redo |
 | `undo_history` | Show the in-memory undo history |
 
 `undo` reads the old state from Notes.app just before each write, and restores it as follows:
@@ -199,12 +199,12 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | `update_note` | Writes back the old title and body, whichever the update changed, also over an edit that was made after the update. After an update that gave a body it writes the title back too, because Notes takes the title from a new body. Replacing a body removes the attachments of the note, and undo does not bring them back. `undo_limit` says so with every replaced body, whether or not the note had attachments. |
 | `move_note` | Moves the note back to its old folder, found by id. |
 | `create_note` | Moves the created note to Recently Deleted. A note that is already there stays there. When Notes does not tell the folder of the note, `undo` returns an error and can be called again. |
-| `create_notes_batch` | One note for each `undo`, the last one first, also when the batch stopped at an error. The history keeps the last 50 changes. |
+| `create_notes_batch` | One note for each `undo`, the last one first, also when the batch stopped at an error. When the entry at which it stopped may have been made all the same, the first `undo` changes nothing and says so. The history keeps the last 50 changes. |
 | `delete_notes_batch`, `move_notes_batch`, folder tools | Not covered. |
 
 `update_note`, `delete_note` and `move_note` return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note, when the deleted note was already in Recently Deleted, and always with `--cli`, where every call is a process of its own. When `undo` cannot restore the old state it returns `undone: false` and a `reason`. If a note that was updated or deleted is gone by then, `captured_title` and `captured_body_html` hold what it contained, when that could be read.
 
-Notes can answer a change with an error, or too late, after it made the change. The error of `create_note`, `update_note`, `delete_note`, `move_note` and `redo` then says that the change may have been made, and `captured_title` and `captured_body_html` hold what an updated or deleted note contained just before, also with `--cli`. A locked note has only the title. The next `undo` stops at such a change: it changes nothing, answers `undone: false` with the same content, and only another `undo` reverts the change before it. When Notes says before the first change that the note or the folder does not exist, there is no such step.
+Notes can answer a change with an error, or too late, after it made the change. The error of `create_note`, `update_note`, `delete_note`, `move_note` and `redo` then says that the change may have been made, and `captured_title` and `captured_body_html` hold what an updated or deleted note contained just before, also with `--cli`. A locked note has only the title. The next `undo` stops at such a change: it changes nothing, answers `undone: false` with the same content, and only another `undo` reverts the change before it. There is no such step when the error says that nothing was done: the note or the folder does not exist (`-1728`), macOS does not let this server ask Notes (`-1743`), or Notes is not running (`-600`).
 
 Tools that change notes, and `undo` and `redo`, run one at a time, also when a client sends several calls at once.
 
@@ -215,7 +215,7 @@ Note tools accept the `id` from `list_notes`, `get_note` or `create_note`, and t
 
 Input accepts **either** `body_text` (auto-wrapped in `<div>`, newlines → `<br>`) **or** `body_html` (raw, Notes.app normalizes). Not both.
 
-Over MCP, a call is refused, and nothing is done, when the whole value of an argument has the form of a data URL: it begins with `data:` and has a comma later, for example `data: 5, 6`. The MCP library decodes such a text before the server sees it, and the text cannot be restored. Put something in front of `data:`, for example `<div>` in a `body_html`. With `--cli` such a text is kept.
+Over MCP, a call is refused, and nothing is done, when the MCP library takes the whole value of an argument for a data URL, for example `data: 5, 6`. It begins with `data:` and has a comma later. The library decodes such a text before the server sees it, and the text cannot be restored. It does not take every such text for one: `data: 50%, 20%` arrives as it was sent. Put something in front of `data:`, for example `<div>` in a `body_html`. With `--cli` such a text is kept.
 
 Output returns **both** `body_text` and `body_html` for reads with `include_body=true`.
 

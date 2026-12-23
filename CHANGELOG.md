@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `--cli <tool>`, the value of an option reaches the tool also when it is `-v`, `--version`, `-h`, `--help` or `--setup`. `create_note --title -v` printed the version and made no note. In any other place the program still takes these five for itself. (#50)
 - When Notes answers too late (`-1712`), or fails in another way, while `delete_note` looks where the note is, the error now says that nothing was deleted and that another `delete_note` could delete the note permanently. It had only the number. (#80)
 - When `undo` does not make a note again because of a later delete of it, the `reason` now says that the note may be in the folder from which the later delete took it. It said "its folder", which was the wrong one when the note was moved between the two deletes. (#82)
+- When Notes was not asked, because macOS does not let this server ask it (`-1743`), because it is not running (`-600`) or because a script does not compile, the error no longer says that the change may have been made, and `undo` goes on with the change before it. (#28)
+- When `undo` makes a deleted note again, only the id of the note is replaced in the other steps. A folder with that id in its name was named wrongly in the description of a move. (#64)
+- When Notes answers with an empty id for a new note, `create_note`, `create_notes_batch` and `undo` say that the note may have been made. They took the empty text for the id. This was not seen in Notes. (#64)
+- An MCP call with a text that the library decoded as data, deep inside lists and objects, is refused at once. Each level took twice the time of the one before; the arguments of the tools have two levels at most. (#55)
 
 ## [0.5.0] - 2026-12-24
 
