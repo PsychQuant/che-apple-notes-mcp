@@ -416,9 +416,12 @@ final class CheAppleNotesMCPServer {
     /// What the list that a tool just gave from the store does not have. It is not
     /// a part of the list, whose form is as it was.
     func notice(after tool: String, arguments: [String: Value]) -> String? {
-        guard ["list_folders", "list_notes", "list_notes_quick", "search_notes"].contains(tool),
-              arguments["folder_id"]?.stringValue == nil, (try? store.reader()) != nil else { return nil }
-        return accountsNotRead(for: arguments["account"]?.stringValue)
+        guard ["list_folders", "list_notes", "list_notes_quick", "search_notes"].contains(tool) else { return nil }
+        // A name that the tool does not have changed nothing in the list, so it changes nothing here.
+        let own = textArguments(of: tool)
+        let given = arguments.filter { own.contains($0.key) }.compactMapValues(\.stringValue)
+        guard given["folder_id"] == nil, (try? store.reader()) != nil else { return nil }
+        return accountsNotRead(for: given["account"])
     }
 
     /// Notes has some accounts outside the store. Asking Notes for their folders

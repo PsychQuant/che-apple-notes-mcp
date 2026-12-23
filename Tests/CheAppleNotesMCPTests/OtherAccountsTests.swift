@@ -65,6 +65,16 @@ import Testing
         #expect(withoutStore.notice(after: "list_folders", arguments: [:]) == nil)
     }
 
+    // spectra-scenario: notes-store-reading / Accounts are outside the store / arguments that the tool does not have
+    @Test(arguments: [
+        ("search_notes", ["keyword": "Groceries", "account": "Home"]), ("search_notes", ["keyword": "Groceries", "folder_id": "FOLDER-2"]),
+        ("list_notes_quick", ["range": "recent", "account": "Home"]), ("list_notes_quick", ["range": "recent", "folder_id": "FOLDER-2"]),
+        ("list_folders", ["folder_id": "FOLDER-2"]),
+    ] as [(String, [String: Value])])
+    func `An argument that the tool does not have does not take the names away`(tool: String, arguments: [String: Value]) async throws {
+        #expect(try await makeServer().notice(after: tool, arguments: arguments) == Self.sentence)
+    }
+
     @Test func `Nothing is said when every account is in the store`() async throws {
         #expect(try await makeServer(accounts: { _ in [] }).notice(after: "list_folders", arguments: [:]) == nil)
     }
