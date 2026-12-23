@@ -110,7 +110,9 @@ class FakeNotes: NotesScripting {
     private(set) var writes: [String] = []
     private(set) var bodyWrites = 0
     private(set) var reads = 0
-    var readError: Error?
+    var readError: NotesController.ControllerError?
+    /// Runs when Notes has answered a read, as a change by hand or by sync would.
+    var afterRead: (() -> Void)?
     var writeError: Error?
     /// How long Notes takes for a write that is not a create.
     var writeDelay: TimeInterval = 0
@@ -167,6 +169,15 @@ class FakeNotes: NotesScripting {
         try answer()
     }
 
+    func deleteNoteOutsideRecentlyDeleted(id: String) throws -> NotesController.DeleteOutcome {
+        if let readError { return .notAsked(readError) }
+        guard let folderID = notes[id]?.folderID else { return .notAsked(Self.noSuchObject) }
+        if hidesFolder { return .folderNotTold }
+        if folderID == Self.trashID { return .alreadyInRecentlyDeleted }
+        try deleteNote(id: id)
+        return .deleted
+    }
+
     func moveNote(id: String, toFolderName: String, account: String?) throws {
         try write("move \(id)")
         _ = try note(id)
@@ -207,6 +218,7 @@ class FakeNotes: NotesScripting {
         reads += 1
         if let readError { throw readError }
         let note = try note(id)
+        defer { afterRead?() }
         return .init(
             title: note.title, bodyHTML: note.body, creationDate: "", modificationDate: "",
             folderName: hidesFolder ? "" : folders[note.folderID] ?? "", accountName: "Home", shared: false,

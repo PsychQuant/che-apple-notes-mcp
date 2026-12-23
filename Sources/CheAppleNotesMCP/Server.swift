@@ -701,9 +701,7 @@ final class CheAppleNotesMCPServer {
     private func deleteOperation(id: String, before: Result<NoteSnapshot, Error>) -> UndoStack.Operation {
         undoable("deleted note \(id)", before) { before in
             guard let folderID = before.folderID, let isGone = before.isInRecentlyDeleted else { throw Self.folderUnknown }
-            if isGone {
-                throw UndoUnavailable(reason: "the note was already in Recently Deleted, so deleting it is permanent")
-            }
+            if isGone { throw Self.alreadyGone }
             return .delete(
                 id: id, title: before.title, bodyHTML: before.bodyHTML, folderID: folderID
             )
@@ -731,6 +729,8 @@ final class CheAppleNotesMCPServer {
             return .move(id: id, fromFolderID: folderID, toFolder: folder, toAccount: account)
         }
     }
+
+    private static let alreadyGone = UndoUnavailable(reason: "the note was already in Recently Deleted, so deleting it is permanent")
 
     private static let folderUnknown = UndoUnavailable(reason: "Notes did not say which folder the note is in")
 
@@ -932,21 +932,20 @@ final class CheAppleNotesMCPServer {
         var deleted: [String] = []
         var alreadyThere: [String] = []
         for (index, id) in ids.enumerated() {
-            var asked = false
+            var asked = true
             do {
-                // Deleting a note that is in Recently Deleted already removes it for good.
-                guard let isGone = try applescript.getNoteFull(id: id).isInRecentlyDeleted else {
+                switch try applescript.deleteNoteOutsideRecentlyDeleted(id: id) {
+                case .deleted: deleted.append(id)
+                case .alreadyInRecentlyDeleted: alreadyThere.append(id)
+                case .notAsked(let error):
+                    asked = false
+                    throw error
+                case .folderNotTold:
+                    asked = false
                     throw NotesController.ControllerError.unexpectedResult(
                         "Notes did not say which folder the note is in. It was not deleted, because that could be permanent."
                     )
                 }
-                if isGone {
-                    alreadyThere.append(id)
-                    continue
-                }
-                asked = true
-                try applescript.deleteNote(id: id)
-                deleted.append(id)
             } catch {
                 throw stopped(
                     "delete_notes_batch", at: id, error, asked: asked,
@@ -1016,7 +1015,17 @@ final class CheAppleNotesMCPServer {
             case .delete(let id, _, _, _):
                 let before = try applescript.snapshot(of: id)
                 redone = deleteOperation(id: id, before: .success(before))
-                try changeAgain(redone, old: before) { try applescript.deleteNote(id: id) }
+                var outcome = NotesController.DeleteOutcome.deleted
+                try changeAgain(redone, old: before) {
+                    outcome = try applescript.deleteNoteOutsideRecentlyDeleted(id: id)
+                }
+                // The note can have gone to Recently Deleted since it was read.
+                switch outcome {
+                case .deleted: break
+                case .alreadyInRecentlyDeleted: throw Self.nothingRedone(Self.alreadyGone)
+                case .folderNotTold: throw Self.nothingRedone(Self.folderUnknown)
+                case .notAsked(let error): throw error
+                }
             case .move(let id, _, let toFolder, let account):
                 let before = try applescript.snapshot(of: id)
                 redone = moveOperation(id: id, toFolder: toFolder, account: account, before: .success(before))
@@ -1045,9 +1054,13 @@ final class CheAppleNotesMCPServer {
     /// delete of a note in Recently Deleted, which is permanent, is refused too.
     private func changeAgain(_ operation: UndoStack.Operation, old: NoteSnapshot?, _ write: () throws -> Void) throws {
         if case .notCaptured(_, let reason) = operation {
-            throw UndoUnavailable(reason: "\(reason). Nothing was changed, because undo could not bring back what the note is like now.")
+            throw Self.nothingRedone(UndoUnavailable(reason: reason))
         }
         try change(operation.humanDescription, old: old.map { .success($0) }, write)
+    }
+
+    private static func nothingRedone(_ cause: UndoUnavailable) -> UndoUnavailable {
+        UndoUnavailable(reason: "\(cause.reason). Nothing was changed, because undo could not bring back what the note is like now.")
     }
 
     private func handleUndoHistory() -> String {

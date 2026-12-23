@@ -126,6 +126,44 @@ enum NoteScriptBuilder {
         """
     }
 
+    /// Looks at the folder and deletes in one script, because Notes removes a note
+    /// for good when it is deleted in Recently Deleted, and a note can go there
+    /// between two scripts. Everything before the delete ends in an answer and
+    /// not in an error, so an error means that Notes was asked to delete. The
+    /// container is read first: in one line with its properties, Notes answers
+    /// with a folder that has no name.
+    static func deleteNoteOutsideRecentlyDeleted(id: String) -> String {
+        let note = "note id \(AppleScriptEscape.quote(id))"
+        return """
+        tell application "Notes"
+            set isGone to missing value
+            try
+                if not (exists \(note)) then error "There is no such note." number -1728
+                try
+                    set c to container of \(note)
+                    set f to properties of c
+                    set folderName to name of f
+                    if folderName is not "" then
+                        set hasName to id of folderName is id of "Recently Deleted"
+                        if hasName then
+                            set a to container of f
+                            if a is missing value then error "Notes did not say what the folder is in."
+                            set hasName to class of a is not folder
+                        end if
+                        set isGone to hasName
+                    end if
+                end try
+            on error m number e
+                return {"not asked", m, e as string}
+            end try
+            if isGone is missing value then return {"folder not told"}
+            if isGone then return {"in Recently Deleted"}
+            delete \(note)
+            return {"deleted"}
+        end tell
+        """
+    }
+
     /// Does not read the note after the move: when that fails, the script fails
     /// although the note was moved.
     static func moveNote(id: String, toFolderName: String, account: String?) -> String {
