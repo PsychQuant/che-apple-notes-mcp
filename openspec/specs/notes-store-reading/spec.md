@@ -386,7 +386,7 @@ The server SHALL open the store when a call first needs it, and keep it open. Wh
 
 - **GIVEN** a server whose store file does not exist, and one whose file is not a database
 - **WHEN** `list_folders` and `search_notes` are called
-- **THEN** the error has `sqlite code 14: unable to open database file` for the first and `code 26): file is not a database` for the second, and `--setup` has the same reason
+- **THEN** the error has `sqlite code 14: unable to open database file` for the first and is `SQL step failed (code 26): file is not a database` for the second, and `--setup` has the same reason
 
 ##### Example: what a code of SQLite means
 
