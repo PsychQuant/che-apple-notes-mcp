@@ -67,28 +67,8 @@ A new MCP tool `prepare_share_folder` SHALL accept a folder identifier and bring
 
 #### Scenario: Tool reports error when folder cannot be focused
 
-- **WHEN** `prepare_share_folder` is invoked with a folder identifier that cannot be resolved by AppleScript
+- **WHEN** `prepare_share_folder` is invoked with an `x-coredata` id that Notes does not know, or with another id that no folder in the readable store has
 - **THEN** the tool SHALL return an error containing the string `folder not found`
-
-
-<!-- @trace
-source: apple-notes-sharing-scope
-updated: 2026-04-22
-code:
-  - Sources/CheAppleNotesMCP/NotesSQLite/NotesStoreReader.swift
-  - Sources/CheAppleNotesMCP/Sharing/ShareMetadata.swift
-  - Tests/CheAppleNotesMCPE2ETests/ShareMetadataE2ETests.swift
-  - Tests/CheAppleNotesMCPTests/NotesStoreReaderTests.swift
-  - Tests/CheAppleNotesMCPTests/ShareMetadataTests.swift
-  - Sources/CheAppleNotesMCP/AppleScript/NotesController.swift
-  - Sources/CheAppleNotesMCP/AppleScript/NoteScriptBuilder.swift
-  - Sources/CheAppleNotesMCP/Server.swift
-  - Tests/CheAppleNotesMCPTests/NoteScriptBuilderTests.swift
-  - Sources/CheAppleNotesMCP/NotesSQLite/SQLQueries.swift
-  - Tests/CheAppleNotesMCPTests/ServerHandlerTests.swift
-  - Tests/CheAppleNotesMCPE2ETests/FolderToolsE2ETests.swift
-  - Tests/CheAppleNotesMCPTests/SQLQueriesTests.swift
--->
 
 ---
 ### Requirement: System SHALL NOT provide direct share creation tools
