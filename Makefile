@@ -1,7 +1,7 @@
 BINARY_NAME := CheAppleNotesMCP
 
-# `=` and not `:=`, so that only a target that uses the flags runs this build.
-FALLBACK_FLAGS = $(shell swift build 2>&1 | grep -q "SendingRisksDataRace" && echo "-Xswiftc -swift-version -Xswiftc 5")
+# The build runs when a target uses the flags for the first time, and not when this file is read.
+FALLBACK_FLAGS = $(eval FALLBACK_FLAGS := $(shell swift build 2>&1 | grep -q "SendingRisksDataRace" && echo "-Xswiftc -swift-version -Xswiftc 5"))$(FALLBACK_FLAGS)
 
 .PHONY: build release release-signed install clean test test-unit test-e2e
 

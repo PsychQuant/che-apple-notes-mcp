@@ -8,6 +8,19 @@ import Testing
     private static let otherFiles = ["Sources/CheAppleNotesMCP/Entitlements.plist", "mcpb/PRIVACY.md", "Makefile"]
     private static let versionFiles = ["Sources/CheAppleNotesMCP/Version.swift", "Sources/CheAppleNotesMCP/Info.plist", "mcpb/manifest.json"]
 
+    private static let path = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+    /// A folder with one bash script for each name, to stand in front of the real tools.
+    private func makeTools(_ tools: [String: String]) throws -> TemporaryDirectory {
+        let directory = try TemporaryDirectory()
+        for (name, text) in tools {
+            let url = directory.url.appendingPathComponent(name)
+            try Data("#!/bin/bash\n\(text)\n".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        return directory
+    }
+
     /// Stand-ins for the tools that look at the program or send it to Apple.
     private static let tools = [
         "lipo": "echo x86_64 arm64",
@@ -20,7 +33,7 @@ import Testing
             esac
             """,
         "spctl": #"echo "source=$SOURCE" >&2"#,
-        "xcrun": #"echo "  status: $STATUS""#,
+        "xcrun": #"echo "  status: $STATUS"; [ "$STATUS" = Accepted ]"#,
         "npx": "exit 0",
     ]
 
@@ -28,15 +41,10 @@ import Testing
     private func runWithProgram(
         _ step: String, status: String = "Accepted", codesign: Int = 0, spctl: String = "Notarized Developer ID", entitlements: String? = nil
     ) throws -> (status: Int32, error: String, files: [String: String]) {
-        let tools = try TemporaryDirectory()
-        for (name, text) in Self.tools {
-            let url = tools.url.appendingPathComponent(name)
-            try Data("#!/bin/bash\n\(text)\n".utf8).write(to: url)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-        }
+        let tools = try makeTools(Self.tools)
         var files: [String: String] = [:]
-        let result = try run(step, environment: [
-            "PATH": "\(tools.url.path):/usr/bin:/bin:/usr/sbin:/sbin", "NOTARY_PROFILE": "none",
+        let result = try run([step], environment: [
+            "PATH": "\(tools.url.path):\(Self.path)", "NOTARY_PROFILE": "none",
             "STATUS": status, "REFUSED_BY_CODESIGN": "\(codesign)", "SOURCE": spctl,
         ]) { root in
             if let entitlements {
@@ -59,7 +67,7 @@ import Testing
 
     /// Runs the script, or another command, in a folder that has the script and the files that it reads.
     private func run(
-        _ step: String, with command: String = "scripts/release.sh", environment: [String: String] = [:], change: (URL) throws -> Void = { _ in },
+        _ arguments: [String], with command: String = "scripts/release.sh", environment: [String: String] = [:], change: (URL) throws -> Void = { _ in },
         after: (URL) throws -> Void = { _ in }
     ) throws -> (status: Int32, error: String, dist: Bool) {
         let directory = try TemporaryDirectory()
@@ -74,8 +82,8 @@ import Testing
         let error = Pipe()
         process.currentDirectoryURL = directory.url
         process.executableURL = command.hasPrefix("/") ? URL(fileURLWithPath: command) : directory.url.appendingPathComponent(command)
-        process.arguments = [step]
-        process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"].merging(environment) { $1 }
+        process.arguments = arguments
+        process.environment = ["PATH": Self.path].merging(environment) { $1 }
         process.standardOutput = FileHandle.nullDevice
         process.standardError = error
         try process.run()
@@ -106,17 +114,34 @@ import Testing
 
     // spectra-scenario: release-files / Something is missing / make release-signed without a build
     @Test func `make release-signed without its variables does not build first`() throws {
-        let tools = try TemporaryDirectory()
-        let swift = tools.url.appendingPathComponent("swift")
-        try Data("#!/bin/bash\ntouch swift-was-called\n".utf8).write(to: swift)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: swift.path)
-        var called = true
-        let result = try run("release-signed", with: "/usr/bin/make", environment: ["PATH": "\(tools.url.path):/usr/bin:/bin:/usr/sbin:/sbin"], after: {
-            called = FileManager.default.fileExists(atPath: $0.appendingPathComponent("swift-was-called").path)
-        })
-        #expect(result.status != 0)
+        let result = try runMake(["release-signed"])
         #expect(result.error.contains("Error: DEVELOPER_ID is not set."))
-        #expect(!called)
+        #expect(result.builds == 0)
+    }
+
+    // spectra-scenario: release-files / Makefile is read / builds that a target starts
+    @Test(arguments: [("release-signed", 0), ("clean", 0), ("build", 1), ("release", 1), ("install", 1), ("test", 1), ("test-unit", 1), ("test-e2e", 1)])
+    func `Only a target that uses the flags starts a build to find them, and once`(target: String, builds: Int) throws {
+        #expect(try runMake(["-n", target]).builds == builds)
+    }
+
+    /// Runs `make` with a stand-in for `swift` that counts its calls.
+    private func runMake(_ arguments: [String]) throws -> (error: String, builds: Int) {
+        let tools = try makeTools(["swift": "echo >>swift-calls"])
+        var builds = 0
+        let result = try run(arguments, with: "/usr/bin/make", environment: ["PATH": "\(tools.url.path):\(Self.path)"], after: {
+            builds = (try? Data(contentsOf: $0.appendingPathComponent("swift-calls")).count) ?? 0
+        })
+        return (result.error, builds)
+    }
+
+    // spectra-scenario: release-files / Program is built / changes that are not committed
+    @Test func `A build with changes that are not committed is refused`() throws {
+        let tools = try makeTools(["git": "[ $1 = status ] && echo ' M Package.swift'"])
+        let result = try run(["build"], environment: ["PATH": "\(tools.url.path):\(Self.path)"])
+        #expect(result.status == 1)
+        #expect(result.error == "Error: there are changes that are not committed, and the release is built from the commit\n")
+        #expect(!result.dist)
     }
 
     // spectra-scenario: release-files / Program is not notarized / answer of Apple
@@ -149,7 +174,7 @@ import Testing
     // spectra-scenario: release-files / Something is missing / variable that is not set
     @Test(arguments: [("sign", "DEVELOPER_ID"), ("all", "DEVELOPER_ID"), ("notarize", "NOTARY_PROFILE")], [nil, ""])
     func `A step without its variable names it and makes nothing`(step: (name: String, variable: String), value: String?) throws {
-        let result = try run(step.name, environment: value.map { [step.variable: $0] } ?? [:])
+        let result = try run([step.name], environment: value.map { [step.variable: $0] } ?? [:])
         #expect(result.status == 1)
         #expect(result.error.hasPrefix("Error: \(step.variable) is not set."))
         #expect(!result.dist)
@@ -157,7 +182,7 @@ import Testing
 
     // spectra-scenario: release-files / Something is missing / identity that the keychain does not have
     @Test func `An identity that is not in the keychain is refused and not repeated`() throws {
-        let result = try run("sign", environment: ["DEVELOPER_ID": "no such identity"])
+        let result = try run(["sign"], environment: ["DEVELOPER_ID": "no such identity"])
         #expect(result.status == 1)
         #expect(result.error == "Error: the identity in DEVELOPER_ID is not in the keychain\n")
     }
@@ -165,7 +190,7 @@ import Testing
     // spectra-scenario: release-files / Something is missing / step before the build
     @Test(arguments: ["notarize", "pack"])
     func `A step before the build says so`(step: String) throws {
-        let result = try run(step, environment: ["NOTARY_PROFILE": "none"])
+        let result = try run([step], environment: ["NOTARY_PROFILE": "none"])
         #expect(result.status == 1)
         #expect(result.error == "Error: there is no dist/CheAppleNotesMCP; run the step build first\n")
     }
@@ -173,7 +198,7 @@ import Testing
     // spectra-scenario: release-files / Program is built / versions that differ
     @Test(arguments: versionFiles)
     func `A build of files with different versions is refused`(path: String) throws {
-        let result = try run("build") { root in
+        let result = try run(["build"]) { root in
             let url = root.appendingPathComponent(path)
             let text = try String(contentsOf: url, encoding: .utf8)
             let version = try #require(text.firstMatch(of: /\d+\.\d+\.\d+/))

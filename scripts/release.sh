@@ -21,8 +21,10 @@ SOURCES=Sources/$NAME
 KEY=com.apple.security.automation.apple-events
 BINARY=dist/$NAME
 PACKAGE=dist/che-apple-notes-mcp.mcpb
-# The one tool that is downloaded. A fixed version, so that a new one does not run unseen in a release.
+# The one tool that is downloaded, in a fixed version. The packages that it needs are the ones of
+# this day, so that nothing newer runs unseen in a release.
 VALIDATOR=@anthropic-ai/mcpb@2.1.2
+VALIDATOR_DAY=2026-12-23
 
 fail() { echo "Error: $*" >&2; exit 1; }
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$2" 2>/dev/null || true; }
@@ -68,6 +70,7 @@ build() {
     trap "rm -rf '$work'" EXIT
     git clone -q --no-hardlinks . "$work/source"
     echo "Building $(git rev-parse --short HEAD) for arm64 and x86_64"
+    # Without the flags of the Makefile for a version of the SDK that Swift 6 refuses: the build then ends in an error.
     for arch in arm64 x86_64; do
         (cd "$work/source" && swift build -c release --arch $arch --scratch-path "$work/$arch") >"$work/$arch.log" 2>&1 &
     done
@@ -131,8 +134,8 @@ notarize() {
     # shellcheck disable=SC2064
     trap "rm -rf '$work'" EXIT
     ditto -c -k "$BINARY" "$work/$NAME.zip"
-    xcrun notarytool submit "$work/$NAME.zip" --keychain-profile "$NOTARY_PROFILE" --wait --timeout 30m 2>&1 | tee "$work/log"
-    grep -qE '^ *status: Accepted' "$work/log" || fail "Apple did not accept the file; its id above is for xcrun notarytool log"
+    xcrun notarytool submit "$work/$NAME.zip" --keychain-profile "$NOTARY_PROFILE" --wait --timeout 30m 2>&1 | tee "$work/log" || true
+    grep -qE '^ *status: Accepted' "$work/log" || fail "Apple did not accept the file; when there is an id above, xcrun notarytool log gives the reason"
     check_notarized "$BINARY"
     echo "Notarized $BINARY"
 }
@@ -149,7 +152,7 @@ pack() {
     mkdir "$work/server"
     cp "$BINARY" "$work/server/"
     cp mcpb/manifest.json mcpb/PRIVACY.md "$work/"
-    npx -y "$VALIDATOR" validate "$work/manifest.json"
+    npx -y --before="$VALIDATOR_DAY" "$VALIDATOR" validate "$work/manifest.json"
     (cd "$work" && zip -qr package.mcpb manifest.json PRIVACY.md server)
     # The hash alone, without the name of the file.
     shasum -a 256 "$BINARY" | awk '{ print $1 }' >"$BINARY.sha256"
