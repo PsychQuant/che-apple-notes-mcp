@@ -358,7 +358,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "redo",
-                description: "Redo the most recently undone operation. After an error, or a redo that is refused, there is nothing left to redo.",
+                description: "Redo the most recently undone operation. The redo of a delete is refused when the note is already in Recently Deleted, or when Notes does not tell its folder, because deleting it there would be permanent. After an error, or a redo that is refused, there is nothing left to redo.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([:])

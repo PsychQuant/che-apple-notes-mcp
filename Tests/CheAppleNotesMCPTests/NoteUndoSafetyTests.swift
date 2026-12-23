@@ -262,6 +262,37 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(notes.notes[id]?.folderID == FakeNotes.trashID)
     }
 
+    enum LookResult: CaseIterable { case inRecentlyDeleted, folderNotTold, readFails }
+
+    /// The note is in Recently Deleted each time, so a delete that gets through loses it.
+    @Test(arguments: LookResult.allCases)
+    func `Redo of a delete that is not sure of the folder deletes nothing`(look: LookResult) async throws {
+        let server = await makeServer()
+        let created = try await call(server, "create_note", ["title": .string("Other"), "body_text": .string("x")])
+        _ = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])
+        _ = try await call(server, "update_note", ["id": .string(try #require(created["id"] as? String)), "title": .string("Later")])
+        for _ in 1...2 { #expect(try await call(server, "undo")["undone"] as? Bool == true) }
+        notes.notes[TestStore.noteID]?.folderID = FakeNotes.trashID
+        let (writes, before) = (notes.writes, notes.notes)
+
+        switch look {
+        case .inRecentlyDeleted: break
+        case .folderNotTold: notes.hidesFolder = true
+        case .readFails: notes.readError = FakeNotes.timedOut
+        }
+        if look == .readFails {
+            await #expect(throws: NotesController.ControllerError.self) { _ = try await call(server, "redo") }
+        } else {
+            #expect(try await call(server, "redo")["redone"] as? Bool == false)
+        }
+
+        #expect(notes.writes == writes)
+        #expect(notes.notes == before)
+        let history = try await call(server, "undo_history")
+        #expect(history["undo_depth"] as? Int == 1)
+        #expect(history["redo_depth"] as? Int == 0)
+    }
+
     // MARK: - Limits of undo
 
     // spectra-scenario: note-undo / Undo could restore less than the caller expects / note is already in Recently Deleted
