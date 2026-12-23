@@ -311,7 +311,7 @@ The `id` that `list_folders` gives from the store is the identifier that the sto
 ---
 ### Requirement: A folder name SHALL stand for every folder that has it
 
-Two folders can have the same name, in two accounts or inside two other folders. `list_notes` with `folder` SHALL have the notes of every folder with that name, among the folders of `account` if that is given, and its other filters, its order and its `limit` SHALL apply to all of them together. Upper and lower case count when the server reads the store. `folder_id` names one folder. Without the store, the answer SHALL have the notes of every folder that Notes finds for the name, and a name that Notes does not find is the error of Notes.
+Two folders can have the same name, in two accounts or inside two other folders. `list_notes` with `folder` SHALL have the notes of every folder with that name, among the folders of `account` if that is given, and its other filters, its order and its `limit` SHALL apply to all of them together. Upper and lower case count when the server reads the store. `folder_id` names one folder. Without the store, Notes looks for the name, and it does not tell upper from lower case. The answer SHALL have the notes of every folder that Notes finds, up to `limit`, among the folders of `account` if that is given, and a name that Notes does not find is the error of Notes. A call without `folder` SHALL read the folders named `Notes` then, one of which each account can have.
 
 #### Scenario: Several folders have the name
 
@@ -341,5 +341,11 @@ Two folders can have the same name, in two accounts or inside two other folders.
 ##### Example: script without the store
 
 - **GIVEN** a server without a store
-- **WHEN** `list_notes` is called with `folder` `Inbox`, and with `account` `Home` too
-- **THEN** the script reads the notes of every folder whose name is `Inbox`, in all accounts and in the account `Home`, and asks for the folder itself when there is none
+- **WHEN** `list_notes` is called with `folder` `Inbox`, and in a second call with `folder` `Inbox` and `account` `Home`
+- **THEN** the script of the first call reads the notes of every folder whose name is `Inbox`, and that of the second one those of the account `Home`; each asks Notes for the folder itself when there is none
+
+##### Example: call without a folder and without the store
+
+- **GIVEN** a server without a store
+- **WHEN** `list_notes` is called without arguments, and with `folder` `Inbox`
+- **THEN** Notes is asked for the folders named `Notes`, and for those named `Inbox`
