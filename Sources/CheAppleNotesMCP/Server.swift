@@ -22,7 +22,7 @@ final class CheAppleNotesMCPServer {
     }()
 
     convenience init(keepsUndoHistory: Bool = true) async throws {
-        await self.init(store: NotesStore(accountsOutside: { try OlderNotesStore.accountNames() }), notes: NotesController(), keepsUndoHistory: keepsUndoHistory)
+        await self.init(store: NotesStore(accountsOutside: { try OlderNotesStore.accountNames(except: $0) }), notes: NotesController(), keepsUndoHistory: keepsUndoHistory)
     }
 
     /// Test-only constructor — lets unit tests inject a nil or pre-built
@@ -425,9 +425,7 @@ final class CheAppleNotesMCPServer {
     /// would make every list wait for it, so an answer names the accounts.
     private func accountsNotRead(for account: String?) -> String? {
         do {
-            // An account that Notes moved to the store can still have a row in the older one.
-            let own = try Set(store.reader()?.listAccounts().map(\.name) ?? [])
-            let names = try store.accountsOutside().filter { !own.contains($0) }
+            let names = try store.accountsOutside(Set(store.reader()?.listAccounts().map(\.identifier) ?? []))
             guard !names.isEmpty, account.map(names.contains) ?? true else { return nil }
             return "This answer has no folders and no notes of these accounts, because Notes does not have them in the store that this server reads: \(names.joined(separator: ", "))."
         } catch {

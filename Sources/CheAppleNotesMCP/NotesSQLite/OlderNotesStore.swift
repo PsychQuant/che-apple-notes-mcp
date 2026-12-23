@@ -11,14 +11,16 @@ enum OlderNotesStore {
 
     /// Notes does not list the account that is only on this Mac, or one that is
     /// turned off. It gives an account the name that comes first here.
-    private static let names = """
-        SELECT COALESCE(NULLIF(a.ZACCOUNTDESCRIPTION, ''), NULLIF(a.ZFULLNAME, ''), NULLIF(a.ZEMAILADDRESS, ''), '(unnamed)')
+    /// The older store can keep the row of an account that Notes moved to the new one, and marks it so.
+    private static let accounts = """
+        SELECT UPPER(COALESCE(a.ZPARENTACACCOUNTIDENTIFIER, '')), COALESCE(NULLIF(a.ZACCOUNTDESCRIPTION, ''), NULLIF(a.ZFULLNAME, ''), NULLIF(a.ZEMAILADDRESS, ''), '(unnamed)')
         FROM ZACCOUNT a JOIN Z_PRIMARYKEY p ON p.Z_ENT = a.Z_ENT
-        WHERE p.Z_NAME <> 'LocalAccount' AND COALESCE(a.ZENABLED, 1) <> 0
+        WHERE p.Z_NAME <> 'LocalAccount' AND COALESCE(a.ZENABLED, 1) <> 0 AND COALESCE(a.ZDIDCHOOSETOMIGRATE, 0) = 0
         """
 
+    /// - Parameter identifiers: the accounts that the new store has. The names of the two stores can differ.
     /// - Returns: nothing when there is no such store.
-    static func accountNames(in directory: URL = directory) throws -> [String] {
+    static func accountNames(in directory: URL = directory, except identifiers: Set<String>) throws -> [String] {
         guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
         // `NotesV7.storedata`: the number is the version of its schema.
         let versions = try FileManager.default.contentsOfDirectory(atPath: directory.path).compactMap { file -> (Int, String)? in
@@ -35,12 +37,15 @@ enum OlderNotesStore {
         guard rc == SQLITE_OK else { throw NotesSQLiteError.stepFailed(code: rc, message: String(cString: sqlite3_errstr(rc))) }
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
-        var step = sqlite3_prepare_v2(db, names, -1, &statement, nil)
+        var step = sqlite3_prepare_v2(db, accounts, -1, &statement, nil)
         var found: [String] = []
+        let known = Set(identifiers.map { $0.uppercased() })
         if step == SQLITE_OK {
             step = sqlite3_step(statement)
             while step == SQLITE_ROW {
-                found.append(String(cString: sqlite3_column_text(statement, 0)))
+                if !known.contains(String(cString: sqlite3_column_text(statement, 0))) {
+                    found.append(String(cString: sqlite3_column_text(statement, 1)))
+                }
                 step = sqlite3_step(statement)
             }
             if step == SQLITE_DONE { return found.sorted() }

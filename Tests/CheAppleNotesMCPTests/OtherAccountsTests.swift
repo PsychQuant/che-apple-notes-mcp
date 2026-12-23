@@ -14,7 +14,7 @@ import Testing
 
     private static let sentence = "This answer has no folders and no notes of these accounts, because Notes does not have them in the store that this server reads: Office, me@example.com."
 
-    private func makeServer(accounts: @escaping () throws -> [String] = { ["Office", "me@example.com"] }) async throws -> CheAppleNotesMCPServer {
+    private func makeServer(accounts: @escaping (Set<String>) throws -> [String] = { _ in ["Office", "me@example.com"] }) async throws -> CheAppleNotesMCPServer {
         let url = directory.url.appendingPathComponent("NoteStore.sqlite")
         if !FileManager.default.fileExists(atPath: url.path) {
             _ = try TestStore.makeReader(in: directory)
@@ -60,13 +60,13 @@ import Testing
             #expect(server.notice(after: tool, arguments: arguments) == nil, "\(tool) \(arguments)")
         }
         let withoutStore = await CheAppleNotesMCPServer(
-            store: NotesStore(open: { nil }, accountsOutside: { ["Office"] }), notes: FakeNotes()
+            store: NotesStore(open: { nil }, accountsOutside: { _ in ["Office"] }), notes: FakeNotes()
         )
         #expect(withoutStore.notice(after: "list_folders", arguments: [:]) == nil)
     }
 
     @Test func `Nothing is said when every account is in the store`() async throws {
-        #expect(try await makeServer(accounts: { [] }).notice(after: "list_folders", arguments: [:]) == nil)
+        #expect(try await makeServer(accounts: { _ in [] }).notice(after: "list_folders", arguments: [:]) == nil)
     }
 
     // spectra-scenario: notes-store-reading / Accounts are outside the store / answers that name them
@@ -108,40 +108,50 @@ import Testing
 
         let folder = directory.url
         let list = try await makeServer().executeToolCall(name: "list_folders", arguments: [:])
-        #expect(await texts(try makeServer(accounts: { try OlderNotesStore.accountNames(in: folder) }), "list_folders") == [list, """
+        #expect(await texts(try makeServer(accounts: { try OlderNotesStore.accountNames(in: folder, except: $0) }), "list_folders") == [list, """
             Notes can have accounts that are not in the store that this server reads, and it could not be checked: \
             SQL step failed (code 5): database is locked
             """])
     }
 
+    private static let olderTables = [
+        "CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER, Z_NAME VARCHAR)",
+        "INSERT INTO Z_PRIMARYKEY VALUES (2, 'EWSAccount'), (3, 'IMAPAccount'), (4, 'LocalAccount')",
+        """
+        CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZENABLED INTEGER, ZACCOUNTDESCRIPTION VARCHAR,
+            ZFULLNAME VARCHAR, ZEMAILADDRESS VARCHAR, ZDIDCHOOSETOMIGRATE INTEGER, ZPARENTACACCOUNTIDENTIFIER VARCHAR)
+        """,
+    ]
+
     // spectra-scenario: notes-store-reading / Accounts are outside the store / account that both stores have
-    @Test func `An account that the store has too is not named`() async throws {
-        let server = try await makeServer(accounts: { ["Home", "Office"] })
-        #expect(server.notice(after: "list_folders", arguments: [:])?.hasSuffix(": Office.") == true)
-        #expect(server.notice(after: "list_folders", arguments: ["account": "Home"]) == nil)
-        #expect(await texts(try makeServer(accounts: { ["Home"] }), "list_folders").count == 1)
+    @Test func `An account that the store has too is not named, whatever its name is`() async throws {
+        let older = directory.url.appendingPathComponent("NotesV7.storedata")
+        let folder = directory.url
+        let server = try await makeServer(accounts: { try OlderNotesStore.accountNames(in: folder, except: $0) })
+        // The store has the account ACCT-1 with the name Home.
+        try run(Self.olderTables + [
+            "INSERT INTO ZACCOUNT VALUES (1, 3, 1, 'Home (mail)', NULL, NULL, 0, 'acct-1'), (2, 3, 1, 'Moved', NULL, NULL, 1, NULL)",
+        ], in: older)
+        #expect(await texts(server, "list_folders").count == 1)
+        try run(["INSERT INTO ZACCOUNT VALUES (3, 2, 1, 'Office', NULL, NULL, 0, 'ACCT-2'), (4, 2, 1, 'Home', NULL, NULL, NULL, 'ACCT-3')"], in: older)
+        #expect(await texts(server, "list_folders").last?.hasSuffix(": Home, Office.") == true)
     }
 
     // spectra-scenario: notes-store-reading / Accounts are outside the store / accounts of the older store
     @Test func `The accounts of the newest older store are read, without the local one`() throws {
-        #expect(try OlderNotesStore.accountNames(in: directory.url.appendingPathComponent("none")) == [])
-        #expect(try OlderNotesStore.accountNames(in: directory.url) == [])
+        #expect(try OlderNotesStore.accountNames(in: directory.url.appendingPathComponent("none"), except: []) == [])
+        #expect(try OlderNotesStore.accountNames(in: directory.url, except: []) == [])
 
-        let columns = "ZENABLED INTEGER, ZACCOUNTDESCRIPTION VARCHAR, ZFULLNAME VARCHAR, ZEMAILADDRESS VARCHAR"
-        let tables = [
-            "CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER, Z_NAME VARCHAR)",
-            "INSERT INTO Z_PRIMARYKEY VALUES (2, 'EWSAccount'), (3, 'IMAPAccount'), (4, 'LocalAccount')",
-            "CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, \(columns))",
-        ]
-        try run(tables + ["INSERT INTO ZACCOUNT VALUES (1, 2, 1, 'Old', NULL, NULL)"], in: directory.url.appendingPathComponent("NotesV7.storedata"))
-        try run(tables + ["""
-            INSERT INTO ZACCOUNT VALUES (1, 3, 1, NULL, 'me@example.com', 'other@example.com'), (2, 2, 1, 'Office', 'Me', NULL),
+        let columns = "Z_PK, Z_ENT, ZENABLED, ZACCOUNTDESCRIPTION, ZFULLNAME, ZEMAILADDRESS"
+        try run(Self.olderTables + ["INSERT INTO ZACCOUNT (\(columns)) VALUES (1, 2, 1, 'Old', NULL, NULL)"], in: directory.url.appendingPathComponent("NotesV7.storedata"))
+        try run(Self.olderTables + ["""
+            INSERT INTO ZACCOUNT (\(columns)) VALUES (1, 3, 1, NULL, 'me@example.com', 'other@example.com'), (2, 2, 1, 'Office', 'Me', NULL),
                 (3, 4, 1, 'On My Mac', NULL, NULL), (4, 3, 0, 'Turned off', NULL, NULL), (5, 3, 1, '', NULL, 'third@example.com'),
                 (6, 3, NULL, NULL, NULL, NULL)
             """], in: directory.url.appendingPathComponent("NotesV10.storedata"))
-        #expect(try OlderNotesStore.accountNames(in: directory.url) == ["(unnamed)", "Office", "me@example.com", "third@example.com"])
+        #expect(try OlderNotesStore.accountNames(in: directory.url, except: []) == ["(unnamed)", "Office", "me@example.com", "third@example.com"])
 
         try Data("no database at all, but long enough to be looked at".utf8).write(to: directory.url.appendingPathComponent("NotesV11.storedata"))
-        #expect(throws: NotesSQLiteError.self) { try OlderNotesStore.accountNames(in: directory.url) }
+        #expect(throws: NotesSQLiteError.self) { try OlderNotesStore.accountNames(in: directory.url, except: []) }
     }
 }
