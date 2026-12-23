@@ -34,24 +34,34 @@ import Testing
             """,
         "spctl": #"echo "source=$SOURCE" >&2"#,
         "xcrun": #"echo "  status: $STATUS"; [ "$STATUS" = Accepted ]"#,
+        "git": """
+            case "$1" in
+                status) printf "$CHANGES" ;;
+                rev-parse) echo "$HEAD" ;;
+            esac
+            """,
+        "security": "echo '  1) 0123456789 \"Developer ID Application: Somebody\"'",
         "npm": """
-            [[ "$*" =~ --before=20[0-9]{2}-[0-9]{2}-[0-9]{2}\\ .*\\ @anthropic-ai/mcpb@[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || exit 1
+            [[ "$*" =~ --before=20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+][0-9]{2}:[0-9]{2}\\ .*\\ @anthropic-ai/mcpb@[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || exit 1
             mkdir -p "$3/node_modules/.bin"
             printf '#!/bin/bash\\n[ "$1" = validate ] && [ -f "$2" ]\\n' > "$3/node_modules/.bin/mcpb"
             chmod +x "$3/node_modules/.bin/mcpb"
             """,
     ]
 
+    private static let oldFiles = ["CheAppleNotesMCP": "old", "CheAppleNotesMCP.sha256": "old", "che-apple-notes-mcp.mcpb": "old"]
+
     /// Runs a step with a program in `dist` and the stand-ins, and gives the files that are there after it.
     private func runWithProgram(
-        _ step: String, status: String = "Accepted", codesign: Int = 0, spctl: String = "Notarized Developer ID", entitlements: String? = nil
+        _ step: String, status: String = "Accepted", codesign: Int = 0, spctl: String = "Notarized Developer ID", entitlements: String? = nil,
+        changes: String = "", head: String = "built"
     ) throws -> (status: Int32, error: String, files: [String: String], package: [String]) {
         let tools = try makeTools(Self.tools)
         var files: [String: String] = [:]
         var package: [String] = []
         let result = try run([step], environment: [
-            "PATH": "\(tools.url.path):\(Self.path)", "NOTARY_PROFILE": "none",
-            "STATUS": status, "REFUSED_BY_CODESIGN": "\(codesign)", "SOURCE": spctl,
+            "PATH": "\(tools.url.path):\(Self.path)", "NOTARY_PROFILE": "none", "DEVELOPER_ID": "Somebody",
+            "CHANGES": changes, "HEAD": head, "STATUS": status, "REFUSED_BY_CODESIGN": "\(codesign)", "SOURCE": spctl,
         ]) { root in
             if let entitlements {
                 try Data("<plist version=\"1.0\"><dict>\(entitlements)</dict></plist>".utf8)
@@ -59,12 +69,13 @@ import Testing
             }
             let dist = root.appendingPathComponent("dist")
             try FileManager.default.createDirectory(at: dist, withIntermediateDirectories: true)
-            for name in ["CheAppleNotesMCP", "CheAppleNotesMCP.sha256", "che-apple-notes-mcp.mcpb"] {
-                try Data("old".utf8).write(to: dist.appendingPathComponent(name))
+            for (name, text) in Self.oldFiles {
+                try Data(text.utf8).write(to: dist.appendingPathComponent(name))
             }
+            try Data("built\n".utf8).write(to: dist.appendingPathComponent(".commit"))
         } after: { root in
             let dist = root.appendingPathComponent("dist")
-            for name in try FileManager.default.contentsOfDirectory(atPath: dist.path) {
+            for name in try FileManager.default.contentsOfDirectory(atPath: dist.path) where name != ".commit" {
                 files[name] = String(decoding: try Data(contentsOf: dist.appendingPathComponent(name)), as: UTF8.self)
             }
             package = try namesInPackage(dist.appendingPathComponent("che-apple-notes-mcp.mcpb"))
@@ -156,12 +167,39 @@ import Testing
     }
 
     // spectra-scenario: release-files / Program is built / changes that are not committed
-    @Test func `A build with changes that are not committed is refused`() throws {
-        let tools = try makeTools(["git": "[ $1 = status ] && echo ' M Package.swift'"])
+    @Test(arguments: [" M Package.swift", "?? Sources/CheAppleNotesMCP/New.swift"])
+    func `A build with changes that are not committed is refused`(change: String) throws {
+        let tools = try makeTools(["git": "[ \"$*\" = 'status --porcelain' ] && echo '\(change)'"])
         let result = try run(["build"], environment: ["PATH": "\(tools.url.path):\(Self.path)"])
         #expect(result.status == 1)
-        #expect(result.error == "Error: there are changes that are not committed, and the release is built from the commit\n")
+        #expect(result.error == "Error: there are changes that are not committed, and the release is made from the commit:\n\(change)\n")
         #expect(!result.dist)
+    }
+
+    // spectra-scenario: release-files / Files change after the build / changes that are not committed
+    @Test(arguments: ["sign", "notarize", "pack"])
+    func `A later step with changes that are not committed is refused`(step: String) throws {
+        let result = try runWithProgram(step, changes: " M mcpb/PRIVACY.md")
+        #expect(result.status == 1)
+        #expect(result.error == "Error: there are changes that are not committed, and the release is made from the commit:\n M mcpb/PRIVACY.md\n")
+        #expect(result.files == Self.oldFiles)
+    }
+
+    // spectra-scenario: release-files / Files change after the build / another commit
+    @Test(arguments: ["sign", "notarize", "pack"])
+    func `A later step on another commit is refused`(step: String) throws {
+        let result = try runWithProgram(step, head: "other")
+        #expect(result.status == 1)
+        #expect(result.error.hasPrefix("Error: dist/CheAppleNotesMCP was built from built, and other is checked out;"))
+        #expect(result.files == Self.oldFiles)
+    }
+
+    // spectra-scenario: release-files / Files change after the build / the same commit
+    @Test func `The later steps work on the commit that was built`() throws {
+        for step in ["sign", "notarize", "pack"] {
+            let result = try runWithProgram(step)
+            #expect(result.status == 0, "\(step): \(result.error)")
+        }
     }
 
     // spectra-scenario: release-files / Program is not notarized / answer of Apple

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `make release-signed` makes the files of a release: it builds the program for arm64 and x86_64, signs it with a Developer ID and the hardened runtime, sends it to Apple for notarization, and packs it. The steps of 0.3.0 to 0.5.0 were done by hand. The steps up to the signature were run for this change; the submission to Apple was not. What the tools do does not change. (#8)
+- `make release-signed` makes the files of a release: it builds the program for arm64 and x86_64, signs it with a Developer ID and the hardened runtime, sends it to Apple for notarization, and packs it. The steps of 0.3.0 to 0.5.0 were done by hand. What the tools do does not change. (#8)
 - `make` no longer runs a build when it reads the Makefile, only for a target that needs to know the flags for it. `make clean` does not build first. (#8)
 
 ### Changed

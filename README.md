@@ -333,11 +333,11 @@ export NOTARY_PROFILE=...   # a keychain profile of notarytool: xcrun notarytool
 make release-signed
 ```
 
-This runs the four steps of `scripts/release.sh`, which can also be called one at a time:
+This runs the four steps of `scripts/release.sh`, which can also be called one at a time. Each step stops when `git status` lists anything, new files too, and the last three also when another commit is checked out than the one that was built, so everything in a release comes from one commit:
 
 | Step | What it does |
 |------|--------------|
-| `build` | Builds the commit that is checked out, in a clean copy, for arm64 and x86_64, and joins the two. Refuses when there are changes that are not committed, or when the version is not the same in the three files that have it. Does not use the flags with which the Makefile gets around a version of the MCP SDK that Swift 6 refuses; with such a version the build ends in an error. Removes the debug symbols and the paths of the toolchain, so that the program has no paths of the Mac that built it. |
+| `build` | Builds the commit that is checked out, in a clean copy, for arm64 and x86_64, and joins the two. Refuses when the version is not the same in the three files that have it. Does not use the flags with which the Makefile gets around a version of the MCP SDK that Swift 6 refuses; with such a version the build ends in an error. Removes the debug symbols and the paths of the toolchain, so that the program has no paths of the Mac that built it. |
 | `sign` | Signs with the Developer ID, the hardened runtime and `Sources/CheAppleNotesMCP/Entitlements.plist`, and checks the result. Needs `DEVELOPER_ID`. |
 | `notarize` | Sends the program to Apple, waits for the answer, and checks that macOS accepts the program. Needs `NOTARY_PROFILE`. |
 | `pack` | Makes `CheAppleNotesMCP.sha256` and `che-apple-notes-mcp.mcpb`. Downloads a fixed version of the tool that checks the manifest, with `npm`. Refuses a program that Apple has not notarized. |

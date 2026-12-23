@@ -21,10 +21,12 @@ SOURCES=Sources/$NAME
 KEY=com.apple.security.automation.apple-events
 BINARY=dist/$NAME
 PACKAGE=dist/che-apple-notes-mcp.mcpb
+# The commit that the program in dist/ was built from.
+COMMIT=dist/.commit
 # The one tool that is downloaded, in a fixed version. The packages that it needs are the ones of
-# this day, so that nothing newer runs unseen in a release.
+# this time, so that nothing newer runs unseen in a release.
 VALIDATOR=@anthropic-ai/mcpb@2.1.2
-VALIDATOR_DAY=2026-12-23
+VALIDATOR_TIME=2026-12-23T00:00:00+08:00
 
 fail() { echo "Error: $*" >&2; exit 1; }
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$2" 2>/dev/null || true; }
@@ -38,7 +40,21 @@ need_profile() {
     [ -n "${NOTARY_PROFILE:-}" ] || fail "NOTARY_PROFILE is not set. It is the name of a keychain profile: xcrun notarytool store-credentials"
 }
 
-need_binary() { [ -f "$BINARY" ] || fail "there is no $BINARY; run the step build first"; }
+# What goes into a release is what the commit has, in every step.
+need_clean() {
+    local changes
+    changes=$(git status --porcelain)
+    [ -z "$changes" ] || fail "there are changes that are not committed, and the release is made from the commit:"$'\n'"$changes"
+}
+
+need_binary() {
+    local built head
+    [ -f "$BINARY" ] || fail "there is no $BINARY; run the step build first"
+    need_clean
+    built=$(cat "$COMMIT" 2>/dev/null || true)
+    head=$(git rev-parse HEAD)
+    [ "$built" = "$head" ] || fail "$BINARY was built from ${built:-an unknown commit}, and $head is checked out; check out the first one, or run the step build again"
+}
 
 # The version is written in three files that end up in the release.
 version() {
@@ -62,9 +78,9 @@ check_program() {
 }
 
 build() {
-    local work arch products rpath
+    local work arch products rpath paths
     version >/dev/null
-    [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "there are changes that are not committed, and the release is built from the commit"
+    need_clean
     work=$(mktemp -d)
     # shellcheck disable=SC2064
     trap "rm -rf '$work'" EXIT
@@ -88,11 +104,14 @@ build() {
         install_name_tool -delete_rpath "$rpath" "$work/$NAME"
     done
     # Here `-` means every byte of the file, not the standard input. Without it most of the text is not looked at.
-    if strings - "$work/$NAME" | grep -E '/(Users|Applications|Library/Developer|Volumes|opt|private|var/folders|tmp)/'; then fail "the program has these paths of this Mac"; fi
+    strings - "$work/$NAME" >"$work/strings"
+    paths=$(grep -E '/(Users|Applications|Library/Developer|Volumes|opt|private|var/folders|tmp)/' "$work/strings" || [ $? -eq 1 ])
+    [ -z "$paths" ] || fail "the program has these paths of this Mac:"$'\n'"$paths"
     check_program "$work/$NAME"
     mkdir -p dist
     rm -f "$BINARY" "$BINARY.sha256" "$PACKAGE"
     mv "$work/$NAME" "$BINARY"
+    git -C "$work/source" rev-parse HEAD >"$COMMIT"
     echo "Built $BINARY"
 }
 
@@ -153,7 +172,7 @@ pack() {
     cp "$BINARY" "$work/server/"
     cp mcpb/manifest.json mcpb/PRIVACY.md "$work/"
     # Not with npx, which takes a copy that this Mac has already, with whatever packages below it.
-    npm install --prefix "$work/npm" --before="$VALIDATOR_DAY" --ignore-scripts --no-audit --no-fund --loglevel=error "$VALIDATOR" ||
+    npm install --prefix "$work/npm" --before="$VALIDATOR_TIME" --ignore-scripts --no-audit --no-fund --loglevel=error "$VALIDATOR" ||
         fail "the tool that checks the manifest could not be installed with npm"
     "$work/npm/node_modules/.bin/mcpb" validate "$work/manifest.json"
     (cd "$work" && zip -qr package.mcpb manifest.json PRIVACY.md server)
