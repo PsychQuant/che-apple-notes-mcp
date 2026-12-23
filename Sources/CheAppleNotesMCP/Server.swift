@@ -412,6 +412,13 @@ final class CheAppleNotesMCPServer {
     }
 
     func executeToolCall(name: String, arguments: [String: Value]) async throws -> String {
+        // The MCP library decodes a text such as "data: 5, 6" as data. The text cannot be made again from that,
+        // and `stringValue` is nil for it, so the tools would take it as not given.
+        if let lost = Value.object(arguments).pathOfData() {
+            throw NotesServerError.invalidArgument(
+                "\(lost) looks like a data URL (data:…,…), and such a text does not arrive as it was sent. Nothing was done. A text that does not begin with \"data:\" arrives."
+            )
+        }
         switch name {
         case "list_folders":       return try handleListFolders(arguments)
         case "list_notes":         return try handleListNotes(arguments)
@@ -1109,6 +1116,21 @@ extension Value {
         case .double(let d): return String(d)
         case .bool(let b): return b ? "true" : "false"
         default: return nil
+        }
+    }
+
+    /// Where the first value is that was decoded as data, for example `notes[1].body_html`.
+    func pathOfData(from path: String = "") -> String? {
+        switch self {
+        case .data:
+            return path
+        case .array(let items):
+            return items.enumerated().lazy.compactMap { $1.pathOfData(from: "\(path)[\($0)]") }.first
+        case .object(let fields):
+            return fields.sorted { $0.key < $1.key }.lazy
+                .compactMap { $1.pathOfData(from: path.isEmpty ? $0 : "\(path).\($0)") }.first
+        default:
+            return nil
         }
     }
 }

@@ -211,6 +211,8 @@ Note tools accept the `id` from `list_notes`, `get_note` or `create_note`, and t
 
 Input accepts **either** `body_text` (auto-wrapped in `<div>`, newlines → `<br>`) **or** `body_html` (raw, Notes.app normalizes). Not both.
 
+Over MCP, a call is refused, and nothing is done, when the whole value of an argument has the form of a data URL: it begins with `data:` and has a comma later, for example `data: 5, 6`. The MCP library decodes such a text before the server sees it, and the text cannot be restored. Put something in front of `data:`, for example `<div>` in a `body_html`. With `--cli` such a text is kept.
+
 Output returns **both** `body_text` and `body_html` for reads with `include_body=true`.
 
 ```jsonc

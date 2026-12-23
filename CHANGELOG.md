@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `--cli`, an option that takes text keeps it as typed. `--folder 007` looked for a folder `7`, `--title 1.50` made the title `1.5`, and the filter `--folder "[2024]"` was dropped. (#23)
 - `move_notes_batch` and `delete_notes_batch` refuse an entry of `ids` that is not text, for example a null, before any note is changed. An MCP call left out a null, a list or an object without a word. (#23)
 - `update_note` with a title and a body gives the note that title. Notes takes the title from the first line of a new body, and that replaced the given one. With a body alone, the note keeps the title it had, which was lost in the same way; to change the title too, give `title`. An empty `title` leaves the note without a title. `redo` of an update does the same. (#13)
+- An MCP call with a text that has the form of a data URL, such as `data:text/plain,hello` or `data: 5, 6`, is an error that names the argument, and nothing is done. The MCP library decodes such a text as data, and the tools took it as not given: `create_note` made a note without the body and reported success, `update_note` left the old body, and `list_notes` lost the filter. (#48)
 
 ## [0.3.0] - 2026-12-23
 
