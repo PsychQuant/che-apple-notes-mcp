@@ -48,7 +48,24 @@ With `--cli`, a null in JSON SHALL have the effect that it has in an MCP call, i
 ---
 ### Requirement: An option that takes text SHALL be handed over as typed
 
-With `--cli` and options, the schema of the tool tells which arguments are text. The value of such an option SHALL reach the tool as it was typed, also when it looks like a number, a list, an object, `true` or `false`. The values of the other options SHALL be read as numbers, switches and lists. A value that is one of `--version`, `-v`, `--help`, `-h` and `--setup` does not reach a tool: the program takes these five for itself, wherever they are.
+With `--cli` and options, the schema of the tool tells which arguments are text. The value of such an option SHALL reach the tool as it was typed, also when it looks like a number, a list, an object, `true` or `false`. The values of the other options SHALL be read as numbers, switches and lists. The value of an option SHALL reach the tool also when it is one of `--version`, `-v`, `--help`, `-h` and `--setup`. In any other place the program takes these five for itself, and no tool runs.
+
+#### Scenario: Value is an option of the program
+
+- **WHEN** one of `--version`, `-v`, `--help`, `-h` and `--setup` comes after `--cli`
+- **THEN** it belongs to the tool where it is the value of an option, and to the program in any other place
+
+##### Example: note with such a title
+
+- **GIVEN** a server with a stand-in for Notes
+- **WHEN** `create_note` is called with `--title` and `--body_text`, each with one of the five as its value
+- **THEN** a note with this title and this text is made
+
+##### Example: the five in another place
+
+- **GIVEN** the command line of the program
+- **WHEN** one of the five is alone, before `--cli list_notes`, in the place of the tool, after `--cli list_notes`, or after `--cli list_notes --limit 5`
+- **THEN** the program shows the version, shows the help or runs the setup, as the word says
 
 #### Scenario: Text looks like something else
 
