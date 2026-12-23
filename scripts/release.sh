@@ -45,7 +45,7 @@ version() {
     local code info manifest
     code=$(sed -n 's/.*static let current = "\(.*\)".*/\1/p' "$SOURCES/Version.swift")
     info=$(plist CFBundleVersion "$SOURCES/Info.plist")
-    manifest=$(/usr/bin/plutil -extract version raw -o - mcpb/manifest.json)
+    manifest=$(/usr/bin/plutil -extract version raw -o - mcpb/manifest.json 2>/dev/null || true)
     [ -n "$code" ] && [ "$code" = "$info" ] && [ "$code" = "$manifest" ] ||
         fail "the versions differ: Version.swift '$code', Info.plist '$info', mcpb/manifest.json '$manifest'"
     echo "$code"
@@ -88,7 +88,7 @@ build() {
         install_name_tool -delete_rpath "$rpath" "$work/$NAME"
     done
     # Here `-` means every byte of the file, not the standard input. Without it most of the text is not looked at.
-    if strings - "$work/$NAME" | grep -E '/Users/|/var/folders|/private/tmp'; then fail "the program has these paths of this Mac"; fi
+    if strings - "$work/$NAME" | grep -E '/(Users|Applications|Library/Developer|Volumes|opt|private|var/folders|tmp)/'; then fail "the program has these paths of this Mac"; fi
     check_program "$work/$NAME"
     mkdir -p dist
     rm -f "$BINARY" "$BINARY.sha256" "$PACKAGE"
@@ -152,7 +152,10 @@ pack() {
     mkdir "$work/server"
     cp "$BINARY" "$work/server/"
     cp mcpb/manifest.json mcpb/PRIVACY.md "$work/"
-    npx -y --before="$VALIDATOR_DAY" "$VALIDATOR" validate "$work/manifest.json"
+    # Not with npx, which takes a copy that this Mac has already, with whatever packages below it.
+    npm install --prefix "$work/npm" --before="$VALIDATOR_DAY" --ignore-scripts --no-audit --no-fund --loglevel=error "$VALIDATOR" ||
+        fail "the tool that checks the manifest could not be installed with npm"
+    "$work/npm/node_modules/.bin/mcpb" validate "$work/manifest.json"
     (cd "$work" && zip -qr package.mcpb manifest.json PRIVACY.md server)
     # The hash alone, without the name of the file.
     shasum -a 256 "$BINARY" | awk '{ print $1 }' >"$BINARY.sha256"

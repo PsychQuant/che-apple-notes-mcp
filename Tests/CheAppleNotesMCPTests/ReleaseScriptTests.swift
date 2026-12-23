@@ -34,15 +34,21 @@ import Testing
             """,
         "spctl": #"echo "source=$SOURCE" >&2"#,
         "xcrun": #"echo "  status: $STATUS"; [ "$STATUS" = Accepted ]"#,
-        "npx": "exit 0",
+        "npm": """
+            [[ "$*" =~ --before=20[0-9]{2}-[0-9]{2}-[0-9]{2}\\ .*\\ @anthropic-ai/mcpb@[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || exit 1
+            mkdir -p "$3/node_modules/.bin"
+            printf '#!/bin/bash\\n[ "$1" = validate ] && [ -f "$2" ]\\n' > "$3/node_modules/.bin/mcpb"
+            chmod +x "$3/node_modules/.bin/mcpb"
+            """,
     ]
 
     /// Runs a step with a program in `dist` and the stand-ins, and gives the files that are there after it.
     private func runWithProgram(
         _ step: String, status: String = "Accepted", codesign: Int = 0, spctl: String = "Notarized Developer ID", entitlements: String? = nil
-    ) throws -> (status: Int32, error: String, files: [String: String]) {
+    ) throws -> (status: Int32, error: String, files: [String: String], package: [String]) {
         let tools = try makeTools(Self.tools)
         var files: [String: String] = [:]
+        var package: [String] = []
         let result = try run([step], environment: [
             "PATH": "\(tools.url.path):\(Self.path)", "NOTARY_PROFILE": "none",
             "STATUS": status, "REFUSED_BY_CODESIGN": "\(codesign)", "SOURCE": spctl,
@@ -61,8 +67,22 @@ import Testing
             for name in try FileManager.default.contentsOfDirectory(atPath: dist.path) {
                 files[name] = String(decoding: try Data(contentsOf: dist.appendingPathComponent(name)), as: UTF8.self)
             }
+            package = try namesInPackage(dist.appendingPathComponent("che-apple-notes-mcp.mcpb"))
         }
-        return (result.status, result.error, files)
+        return (result.status, result.error, files, package)
+    }
+
+    private func namesInPackage(_ url: URL) throws -> [String] {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-Z1", url.path]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return process.terminationStatus == 0 ? text.split(separator: "\n").map(String.init).sorted() : []
     }
 
     /// Runs the script, or another command, in a folder that has the script and the files that it reads.
@@ -150,6 +170,7 @@ import Testing
         let invalid = try runWithProgram("notarize", status: "Invalid")
         #expect(invalid.status == 1)
         #expect(invalid.error.contains("Apple did not accept the file"))
+        #expect(invalid.error.contains("xcrun notarytool log"))
         #expect(try runWithProgram("notarize", codesign: 3).status == 1)
         #expect(try runWithProgram("notarize", spctl: "Unnotarized Developer ID").status == 1)
     }
@@ -168,7 +189,7 @@ import Testing
         let result = try runWithProgram("pack")
         #expect(result.status == 0, "\(result.error)")
         #expect(result.files["CheAppleNotesMCP.sha256"] == "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4\n")
-        #expect(result.files["che-apple-notes-mcp.mcpb"]?.hasPrefix("PK") == true)
+        #expect(result.package == ["PRIVACY.md", "manifest.json", "server/", "server/CheAppleNotesMCP"])
     }
 
     // spectra-scenario: release-files / Something is missing / variable that is not set
@@ -182,7 +203,8 @@ import Testing
 
     // spectra-scenario: release-files / Something is missing / identity that the keychain does not have
     @Test func `An identity that is not in the keychain is refused and not repeated`() throws {
-        let result = try run(["sign"], environment: ["DEVELOPER_ID": "no such identity"])
+        let tools = try makeTools(["security": "echo '  1) 0123456789 \"Developer ID Application: Somebody\"'"])
+        let result = try run(["sign"], environment: ["DEVELOPER_ID": "no such identity", "PATH": "\(tools.url.path):\(Self.path)"])
         #expect(result.status == 1)
         #expect(result.error == "Error: the identity in DEVELOPER_ID is not in the keychain\n")
     }
@@ -198,15 +220,17 @@ import Testing
     // spectra-scenario: release-files / Program is built / versions that differ
     @Test(arguments: versionFiles)
     func `A build of files with different versions is refused`(path: String) throws {
+        var version = ""
         let result = try run(["build"]) { root in
             let url = root.appendingPathComponent(path)
             let text = try String(contentsOf: url, encoding: .utf8)
-            let version = try #require(text.firstMatch(of: /\d+\.\d+\.\d+/))
-            try text.replacingCharacters(in: version.range, with: "99.0.0").write(to: url, atomically: true, encoding: .utf8)
+            let match = try #require(text.firstMatch(of: /\d+\.\d+\.\d+/))
+            version = String(match.output)
+            try text.replacingCharacters(in: match.range, with: "99.0.0").write(to: url, atomically: true, encoding: .utf8)
         }
         #expect(result.status == 1)
-        #expect(result.error.hasPrefix("Error: the versions differ: "))
-        #expect(result.error.contains("'99.0.0'"))
+        let told = Self.versionFiles.map { "\($0 == path ? "99.0.0" : version)" }
+        #expect(result.error == "Error: the versions differ: Version.swift '\(told[0])', Info.plist '\(told[1])', mcpb/manifest.json '\(told[2])'\n")
         #expect(!result.dist)
     }
 }
