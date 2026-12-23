@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `delete_notes_batch` and `move_notes_batch` take each note once, also when its ids differ in letter case. A note that was named twice was deleted twice, and the second time permanently. (#10)
 - `update_note` in an MCP call with a null body no longer empties the note. (#10)
 - `undo` of `create_note` no longer deletes a note that is already in Recently Deleted, which would remove it permanently, and a `redo` that is refused or ends in an error adds no step to undo and leaves nothing to redo. (#10)
+- `redo` of `delete_note` no longer deletes a note that is already in Recently Deleted, which removed it permanently. It answers `redone: false` with a `reason`, also when Notes does not tell the folder of the note. (#18)
 - Long texts can be written: a body of about 4,500 lines or more made AppleScript stop with "Stack overflow". (#10)
 - A quotation mark followed by a combining mark is escaped. It ended the text early, and the rest was read as AppleScript. (#10)
 

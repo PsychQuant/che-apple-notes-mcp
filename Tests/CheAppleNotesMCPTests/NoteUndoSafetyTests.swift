@@ -191,6 +191,77 @@ private struct ConcurrentClient: @unchecked Sendable {
         #expect(notes.notes == before)
     }
 
+    // MARK: - Redo of a delete
+
+    /// The note is deleted and the delete is undone, so that `redo` would delete it again.
+    private func undoDelete(_ server: CheAppleNotesMCPServer) async throws {
+        _ = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(notes.notes[TestStore.noteID]?.folderID == TestStore.inboxID)
+    }
+
+    private func expectEmptyHistory(_ server: CheAppleNotesMCPServer) async throws {
+        let history = try await call(server, "undo_history")
+        #expect(history["undo_depth"] as? Int == 0)
+        #expect(history["redo_depth"] as? Int == 0)
+    }
+
+    // spectra-scenario: note-undo / Delete is redone / note is back in its folder
+    @Test func `Redo of a delete moves the note to Recently Deleted again`() async throws {
+        let server = await makeServer()
+        let before = notes.notes
+        try await undoDelete(server)
+
+        #expect(try await call(server, "redo")["redone"] as? Bool == true)
+        #expect(notes.notes[TestStore.noteID]?.folderID == FakeNotes.trashID)
+        #expect(try await call(server, "undo")["undone"] as? Bool == true)
+        #expect(notes.notes == before)
+    }
+
+    // spectra-scenario: note-undo / Delete is redone / note was deleted again
+    @Test func `Redo of a delete leaves a note in Recently Deleted alone`() async throws {
+        let server = await makeServer()
+        try await undoDelete(server)
+        _ = try await call(server, "delete_notes_batch", ["ids": .array([.string(TestStore.noteID)])])
+        let writes = notes.writes
+
+        let redone = try await call(server, "redo")
+        #expect(redone["redone"] as? Bool == false)
+        #expect((redone["reason"] as? String)?.contains("already in Recently Deleted") == true)
+        #expect(notes.writes == writes)
+        #expect(notes.notes[TestStore.noteID]?.folderID == FakeNotes.trashID)
+        try await expectEmptyHistory(server)
+    }
+
+    // spectra-scenario: note-undo / Delete is redone / Notes does not tell the folder
+    @Test func `Redo of a delete is refused when Notes does not tell the folder`() async throws {
+        let server = await makeServer()
+        try await undoDelete(server)
+        let writes = notes.writes
+        notes.hidesFolder = true
+
+        let redone = try await call(server, "redo")
+        #expect(redone["redone"] as? Bool == false)
+        #expect((redone["reason"] as? String)?.contains("did not say which folder") == true)
+        #expect(notes.writes == writes)
+        #expect(notes.notes[TestStore.noteID]?.folderID == TestStore.inboxID)
+        try await expectEmptyHistory(server)
+    }
+
+    // spectra-scenario: note-undo / Delete is redone / note was created and deleted
+    @Test func `Redo after an undone create never deletes the note`() async throws {
+        let server = await makeServer()
+        let created = try await call(server, "create_note", ["title": .string("New"), "body_text": .string("x")])
+        let id = try #require(created["id"] as? String)
+        _ = try await call(server, "delete_note", ["id": .string(id)])
+        for _ in 1...2 { #expect(try await call(server, "undo")["undone"] as? Bool == true) }
+        let writes = notes.writes
+
+        for _ in 1...2 { #expect(try await call(server, "redo")["redone"] as? Bool == false) }
+        #expect(notes.writes == writes)
+        #expect(notes.notes[id]?.folderID == FakeNotes.trashID)
+    }
+
     // MARK: - Limits of undo
 
     // spectra-scenario: note-undo / Undo could restore less than the caller expects / note is already in Recently Deleted
