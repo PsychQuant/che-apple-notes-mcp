@@ -191,6 +191,8 @@ final class NotesStoreReader {
 
     struct NoteListOptions {
         var folderIdentifier: String? = nil
+        /// Notes of any of these folders; nil: no such filter.
+        var folderPKs: [Int64]? = nil
         var accountName: String? = nil
         var pinned: Bool? = nil
         var locked: Bool? = nil
@@ -232,6 +234,9 @@ final class NotesStoreReader {
             extras.append("n.ZFOLDER = :folderPK")
         } else if options.folderIdentifier != nil {
             extras.append("f.ZIDENTIFIER = :folderIdent")
+        }
+        if let pks = options.folderPKs {
+            extras.append("n.ZFOLDER IN (\(pks.map(String.init).joined(separator: ", ")))")
         }
         if options.notePK != nil {
             extras.append("n.Z_PK = :notePK")

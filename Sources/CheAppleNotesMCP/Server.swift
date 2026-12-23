@@ -141,7 +141,7 @@ final class CheAppleNotesMCPServer {
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
-                        "folder": .object(["type": .string("string"), "description": .string("Folder name to filter by")]),
+                        "folder": .object(["type": .string("string"), "description": .string("Folder name to filter by. The notes of every folder with this name are listed; account narrows it to one account. With Full Disk Access, folder_id counts instead when both are given.")]),
                         "folder_id": .object(["type": .string("string"), "description": .string("Folder id (exact match)")]),
                         "account": .object(["type": .string("string"), "description": .string("Account name filter")]),
                         "pinned": .object(["type": .string("boolean"), "description": .string("Only pinned (true) or only unpinned (false)")]),
@@ -547,19 +547,19 @@ final class CheAppleNotesMCPServer {
         if args["sort"]?.stringValue == "asc" { options.sortDescending = false }
         if case .bool(let b)? = args["shared"] { options.sharedOnly = b }
 
-        // Name-based folder filter requires looking up id first.
+        // Several folders can have the name, in other accounts or inside other folders.
         if let folderName = args["folder"]?.stringValue, options.folderIdentifier == nil {
             if let sqlite {
-                let match = try sqlite.listFolders().first {
+                let matches = try sqlite.listFolders().filter {
                     $0.title == folderName
                         && (options.accountName == nil || $0.accountName == options.accountName)
                 }
                 // Without a folder there is no filter, and the answer would have the notes of every folder.
-                guard let match else {
+                guard !matches.isEmpty else {
                     let account = options.accountName.map { " in the account \"\($0)\"" } ?? ""
                     throw NotesServerError.invalidArgument("There is no folder named \"\(folderName)\"\(account).")
                 }
-                options.folderIdentifier = match.identifier
+                options.folderPKs = matches.map(\.pk)
             }
         }
 
