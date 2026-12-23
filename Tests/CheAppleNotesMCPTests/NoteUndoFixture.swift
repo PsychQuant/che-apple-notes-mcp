@@ -119,6 +119,13 @@ class FakeNotes: NotesScripting {
     /// Notes does what a tool asks for, but its answer comes too late.
     var answersLate = false
 
+    /// Notes never gives an id a second time.
+    private var made = 0
+    private func newID() -> String {
+        made += 1
+        return "x-coredata://STORE-1/ICNote/p\(100 + made)"
+    }
+
     private func note(_ id: String) throws -> StoredNote {
         guard let note = notes[id] else { throw Self.noSuchObject }
         return note
@@ -191,7 +198,7 @@ class FakeNotes: NotesScripting {
         guard folderID != Self.trashID else {
             throw NotesController.ControllerError.executionFailed(number: -1700, message: "Can't make a note there.")
         }
-        let id = "x-coredata://STORE-1/ICNote/p\(100 + notes.count)"
+        let id = newID()
         notes[id] = StoredNote(title: title, body: bodyHTML, folderID: folderID)
         if recreateTimesOut { throw Self.timedOut }
         return id
@@ -221,7 +228,7 @@ class FakeNotes: NotesScripting {
     func createNote(title: String, bodyHTML: String, folder: String?, account: String?) throws -> String {
         try write("create")
         guard let folderID = folders.first(where: { $0.value == folder ?? "Inbox" })?.key else { throw Self.noSuchObject }
-        let id = "x-coredata://STORE-1/ICNote/p\(100 + notes.count)"
+        let id = newID()
         notes[id] = StoredNote(title: title, body: bodyHTML, folderID: folderID)
         try answer()
         return id

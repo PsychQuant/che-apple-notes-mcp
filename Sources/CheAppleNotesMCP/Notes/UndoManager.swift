@@ -73,6 +73,13 @@ final class UndoStack {
         redoStack.append(op)
     }
 
+    /// `undo` made the note again, and Notes gave it another id. Every step that
+    /// names the old note is about the new one now.
+    func replaceNote(_ id: String, with newID: String) {
+        undoStack = undoStack.map { $0.replacingNote(id, with: newID) }
+        redoStack = redoStack.map { $0.replacingNote(id, with: newID) }
+    }
+
     /// The undo can never work: drop the operation, so that older ones can be
     /// reached.
     func discardUndo() {
@@ -94,4 +101,30 @@ final class UndoStack {
 
     func undoDepth() -> Int { undoStack.count }
     func redoDepth() -> Int { redoStack.count }
+}
+
+private extension UndoStack.Operation {
+    func replacingNote(_ old: String, with new: String) -> Self {
+        // Notes takes an id in any letter case, so a caller can name a note in two ways.
+        func replaced(_ id: String) -> String { id.lowercased() == old.lowercased() ? new : id }
+        func replacedInText(_ text: String) -> String {
+            text.components(separatedBy: " ").map(replaced).joined(separator: " ")
+        }
+        switch self {
+        case .create(let id):
+            return .create(id: replaced(id))
+        case .update(let id, let oldTitle, let oldBodyHTML, let newTitle, let newBodyHTML):
+            return .update(
+                id: replaced(id), oldTitle: oldTitle, oldBodyHTML: oldBodyHTML, newTitle: newTitle, newBodyHTML: newBodyHTML
+            )
+        case .delete(let id, let title, let bodyHTML, let folderID):
+            return .delete(id: replaced(id), title: title, bodyHTML: bodyHTML, folderID: folderID)
+        case .move(let id, let fromFolderID, let toFolder, let toAccount):
+            return .move(id: replaced(id), fromFolderID: fromFolderID, toFolder: toFolder, toAccount: toAccount)
+        case .notCaptured(let description, let reason):
+            return .notCaptured(description: replacedInText(description), reason: reason)
+        case .outcomeUnknown(let description, let old):
+            return .outcomeUnknown(description: replacedInText(description), old: old)
+        }
+    }
 }

@@ -110,4 +110,18 @@ import Testing
         #expect(history[1].contains("deleted note y"))
         #expect(history[2].contains("moved note z to dst"))
     }
+
+    // spectra-scenario: note-undo / Note is made again under a new id / id in another letter case
+    @Test func `A new id replaces the old one in any letter case`() {
+        let stack = UndoStack()
+        stack.record(.create(id: "x-coredata://store-1/icnote/p3"))
+        stack.record(.notCaptured(description: "updated note x-coredata://STORE-1/ICNote/p30", reason: "r"))
+
+        stack.replaceNote("x-coredata://STORE-1/ICNote/p3", with: "new")
+
+        #expect(stack.history() == [
+            "0: created note new",
+            "1: updated note x-coredata://STORE-1/ICNote/p30 (undo not available: r)",
+        ])
+    }
 }
