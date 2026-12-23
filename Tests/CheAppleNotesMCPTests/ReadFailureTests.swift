@@ -95,6 +95,37 @@ import Testing
         #expect(try await server.executeToolCall(name: tool, arguments: arguments) == before)
     }
 
+    static let writes: [(tool: String, arguments: [String: Value])] = {
+        let old = Value.string("x-coredata://ACCT-1/ICNote/p3")
+        let both = Value.array([.string(TestStore.noteID), old])
+        return [
+            ("update_note", ["id": old, "title": "Shopping"]),
+            ("move_note", ["id": old, "folder": "Archive"]),
+            ("delete_note", ["id": old]),
+            ("move_notes_batch", ["ids": both, "folder": "Archive"]),
+            ("delete_notes_batch", ["ids": both])
+        ]
+    }()
+
+    // spectra-scenario: notes-store-reading / Store cannot be read / locked store and the id of a note to change
+    @Test(arguments: writes.indices)
+    func aWriteToolThatCannotLookUpANoteChangesNothing(index: Int) async throws {
+        let (tool, arguments) = Self.writes[index]
+        let notes = FakeNotes()
+        let server = await CheAppleNotesMCPServer(sqlite: try NotesStoreReader(at: url), notes: notes)
+        let db = try openWriter()
+        defer { sqlite3_close(db) }
+        try run("BEGIN EXCLUSIVE", on: db)
+        await expectFailedRead(code: SQLITE_BUSY, "database is locked") {
+            _ = try await server.executeToolCall(name: tool, arguments: arguments)
+        }
+        #expect(notes.writes.isEmpty)
+        try run("ROLLBACK", on: db)
+
+        _ = try await server.executeToolCall(name: tool, arguments: arguments)
+        #expect(notes.writes.count == 1)
+    }
+
     @Test func theListOfAccountsReportsALockedStore() async throws {
         let reader = try NotesStoreReader(at: url)
         #expect(try reader.listAccounts().map(\.name) == ["Home"])

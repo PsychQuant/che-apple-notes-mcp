@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `list_folders`, and `list_notes` with `folder`, work on macOS 27.4. They failed with `no such column: f.ZISHIDDENNOTECONTAINER`, because the Notes store no longer has that column. Without it, `is_hidden` is `false` for every folder. (#12)
 - `list_notes` with a `folder` that does not exist is an error that names the folder. It answered with the notes of every folder. (#31)
 - `list_folders` leaves out deleted folders, and `list_notes` with `folder` does not look at them. The Notes store keeps the rows of deleted folders, so the list had folders that Notes does not show, and for a name that a deleted folder also has, the answer could be an empty list. (#30)
-- A read of the Notes store that fails is an error with the message of SQLite. It counted as the end of the rows, so with a store that was locked or damaged the read tools answered with an empty or shorter list, a note without its body, or `isShared: false`. (#33)
+- A read of the Notes store that fails is an error with the message of SQLite. It counted as the end of the rows, so with a store that was locked or damaged the read tools answered with an empty or shorter list, a note without its body, or `isShared: false`. `get_note` does not ask Notes instead when such a read fails. The tools that change notes said that the note does not exist; now they stop with the error before anything is changed, also in a batch. (#33)
 - `list_folders` is right in the first call after the column for hidden folders was added or removed while the server was running. (#33)
 
 ## [0.3.0] - 2026-12-23

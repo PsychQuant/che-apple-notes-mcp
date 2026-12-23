@@ -65,9 +65,10 @@ struct NoteIDResolver {
             return note.appleScriptID
         case .coreData(let host, _, _):
             guard let store, host != store.storeUUID else { return id }
-            // A store that cannot answer is no reason to stop: the id then goes
-            // to Notes as it is, and Notes says so when it does not exist.
-            let note = try? store.getNote(identifier: id, includeBody: false)
+            // The id goes to Notes as it is only when the store was read and does
+            // not have the note. After a read that failed nobody knows that, and
+            // a batch would change its first notes before Notes refuses this one.
+            let note = try store.getNote(identifier: id, includeBody: false)
             return note?.appleScriptID ?? id
         case .otherURL:
             return id
