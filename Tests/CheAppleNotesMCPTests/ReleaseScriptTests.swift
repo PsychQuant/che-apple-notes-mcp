@@ -5,14 +5,60 @@ import Testing
 @Suite struct ReleaseScriptTests {
     private static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private static let otherFiles = ["Sources/CheAppleNotesMCP/Entitlements.plist", "mcpb/PRIVACY.md"]
     private static let versionFiles = ["Sources/CheAppleNotesMCP/Version.swift", "Sources/CheAppleNotesMCP/Info.plist", "mcpb/manifest.json"]
 
-    /// Runs the script in a folder that has the script and the files with the version only.
+    /// Stand-ins for the tools that look at the program or send it to Apple.
+    private static let tools = [
+        "lipo": "echo x86_64 arm64",
+        "arch": #"echo "CheAppleNotesMCP $(sed -n 's/.*current = "\(.*\)".*/\1/p' Sources/CheAppleNotesMCP/Version.swift)""#,
+        "codesign": """
+            case "$*" in
+                *--check-notarization*) exit "$REFUSED_BY_CODESIGN" ;;
+                *--entitlements*) cat Sources/CheAppleNotesMCP/Entitlements.plist ;;
+                *-dvv*) printf 'Identifier=com.checheng.CheAppleNotesMCP\\nflags=0x10000(runtime)\\nAuthority=Developer ID Application: Somebody\\n' >&2 ;;
+            esac
+            """,
+        "spctl": #"echo "source=$SOURCE" >&2"#,
+        "xcrun": #"echo "  status: $STATUS""#,
+        "npx": "exit 0",
+    ]
+
+    /// Runs a step with a program in `dist` and the stand-ins, and gives the files that are there after it.
+    private func runWithProgram(_ step: String, status: String = "Accepted", codesign: Int = 0, spctl: String = "Notarized Developer ID")
+        throws -> (status: Int32, error: String, files: [String: String]) {
+        let tools = try TemporaryDirectory()
+        for (name, text) in Self.tools {
+            let url = tools.url.appendingPathComponent(name)
+            try Data("#!/bin/bash\n\(text)\n".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        var files: [String: String] = [:]
+        let result = try run(step, environment: [
+            "PATH": "\(tools.url.path):/usr/bin:/bin:/usr/sbin:/sbin", "NOTARY_PROFILE": "none",
+            "STATUS": status, "REFUSED_BY_CODESIGN": "\(codesign)", "SOURCE": spctl,
+        ]) { root in
+            let dist = root.appendingPathComponent("dist")
+            try FileManager.default.createDirectory(at: dist, withIntermediateDirectories: true)
+            for name in ["CheAppleNotesMCP", "CheAppleNotesMCP.sha256", "che-apple-notes-mcp.mcpb"] {
+                try Data("old".utf8).write(to: dist.appendingPathComponent(name))
+            }
+        } after: { root in
+            let dist = root.appendingPathComponent("dist")
+            for name in try FileManager.default.contentsOfDirectory(atPath: dist.path) {
+                files[name] = String(decoding: try Data(contentsOf: dist.appendingPathComponent(name)), as: UTF8.self)
+            }
+        }
+        return (result.status, result.error, files)
+    }
+
+    /// Runs the script in a folder that has the script and the files that it reads.
     private func run(
-        _ step: String, environment: [String: String] = [:], change: (URL) throws -> Void = { _ in }
+        _ step: String, environment: [String: String] = [:], change: (URL) throws -> Void = { _ in },
+        after: (URL) throws -> Void = { _ in }
     ) throws -> (status: Int32, error: String, dist: Bool) {
         let directory = try TemporaryDirectory()
-        for path in ["scripts/release.sh"] + Self.versionFiles {
+        for path in ["scripts/release.sh"] + Self.versionFiles + Self.otherFiles {
             let copy = directory.url.appendingPathComponent(path)
             try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: Self.root.appendingPathComponent(path), to: copy)
@@ -29,6 +75,7 @@ import Testing
         try process.run()
         let text = String(decoding: error.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
+        try after(directory.url)
         let dist = FileManager.default.fileExists(atPath: directory.url.appendingPathComponent("dist").path)
         return (process.terminationStatus, text, dist)
     }
@@ -38,6 +85,33 @@ import Testing
         let url = Self.root.appendingPathComponent("Sources/CheAppleNotesMCP/Entitlements.plist")
         let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
         #expect(plist as? [String: Bool] == ["com.apple.security.automation.apple-events": true])
+    }
+
+    // spectra-scenario: release-files / Program is not notarized / answer of Apple
+    @Test func `Only the answer Accepted counts, and only when the program is notarized`() throws {
+        #expect(try runWithProgram("notarize").status == 0)
+        let invalid = try runWithProgram("notarize", status: "Invalid")
+        #expect(invalid.status == 1)
+        #expect(invalid.error.contains("Apple did not accept the file"))
+        #expect(try runWithProgram("notarize", codesign: 3).status == 1)
+        #expect(try runWithProgram("notarize", spctl: "Unnotarized Developer ID").status == 1)
+    }
+
+    // spectra-scenario: release-files / Program is not notarized / nothing is packed
+    @Test(arguments: [(3, "Notarized Developer ID"), (0, "Unnotarized Developer ID")])
+    func `A program that is not notarized is not packed`(codesign: Int, spctl: String) throws {
+        let result = try runWithProgram("pack", codesign: codesign, spctl: spctl)
+        #expect(result.status == 1)
+        #expect(result.error.contains("notarized"))
+        #expect(result.files == ["CheAppleNotesMCP": "old"])
+    }
+
+    // spectra-scenario: release-files / Program is not notarized / program that is notarized
+    @Test func `A notarized program is packed and the hash has no name`() throws {
+        let result = try runWithProgram("pack")
+        #expect(result.status == 0, "\(result.error)")
+        #expect(result.files["CheAppleNotesMCP.sha256"] == "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4\n")
+        #expect(result.files["che-apple-notes-mcp.mcpb"]?.hasPrefix("PK") == true)
     }
 
     // spectra-scenario: release-files / Something is missing / variable that is not set
