@@ -146,7 +146,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "list_notes_quick",
-                description: "Common preset ranges: 'recent' (last 30d), 'today', 'this_week', 'pinned'.",
+                description: "Common preset ranges: 'recent' (last 30d), 'today', 'this_week', 'pinned'. A second text names the accounts that Notes keeps outside the store (IMAP, Exchange).",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -235,7 +235,7 @@ final class CheAppleNotesMCPServer {
             // Search
             Tool(
                 name: "search_notes",
-                description: "Search notes by keyword(s). Matches in title and snippet. Use match_mode='all' to require all keywords.",
+                description: "Search notes by keyword(s). Matches in title and snippet. Use match_mode='all' to require all keywords. A second text names the accounts that Notes keeps outside the store (IMAP, Exchange).",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -425,7 +425,9 @@ final class CheAppleNotesMCPServer {
     /// would make every list wait for it, so an answer names the accounts.
     private func accountsNotRead(for account: String?) -> String? {
         do {
-            let names = try store.accountsOutside()
+            // An account that Notes moved to the store can still have a row in the older one.
+            let own = try Set(store.reader()?.listAccounts().map(\.name) ?? [])
+            let names = try store.accountsOutside().filter { !own.contains($0) }
             guard !names.isEmpty, account.map(names.contains) ?? true else { return nil }
             return "This answer has no folders and no notes of these accounts, because Notes does not have them in the store that this server reads: \(names.joined(separator: ", "))."
         } catch {

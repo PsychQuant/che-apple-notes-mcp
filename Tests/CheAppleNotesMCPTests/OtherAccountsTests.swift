@@ -15,12 +15,19 @@ import Testing
     private static let sentence = "This answer has no folders and no notes of these accounts, because Notes does not have them in the store that this server reads: Office, me@example.com."
 
     private func makeServer(accounts: @escaping () throws -> [String] = { ["Office", "me@example.com"] }) async throws -> CheAppleNotesMCPServer {
-        _ = try TestStore.makeReader(in: directory)
         let url = directory.url.appendingPathComponent("NoteStore.sqlite")
-        try run(["ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZPARENT INTEGER", "ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZSORTORDER INTEGER"], in: url)
+        if !FileManager.default.fileExists(atPath: url.path) {
+            _ = try TestStore.makeReader(in: directory)
+            try run(["ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZPARENT INTEGER", "ALTER TABLE ZICCLOUDSYNCINGOBJECT ADD COLUMN ZSORTORDER INTEGER"], in: url)
+        }
         return await CheAppleNotesMCPServer(
             store: NotesStore(open: { try NotesStoreReader(at: url) }, accountsOutside: accounts), notes: FakeNotes()
         )
+    }
+
+    /// The texts of the answer over MCP.
+    private func texts(_ server: CheAppleNotesMCPServer, _ tool: String) async -> [String] {
+        await server.handleToolCall(name: tool, arguments: [:]).content.compactMap { if case .text(let text, _, _) = $0 { text } else { nil } }
     }
 
     private func run(_ statements: [String], in url: URL) throws {
@@ -92,11 +99,27 @@ import Testing
 
     // spectra-scenario: notes-store-reading / Accounts are outside the store / older store that cannot be read
     @Test func `When the older store cannot be read the answer says so`() async throws {
-        let server = try await makeServer(accounts: { throw NotesSQLiteError.stepFailed(code: 5, message: "database is locked") })
-        #expect(server.notice(after: "list_folders", arguments: [:]) == """
+        let older = directory.url.appendingPathComponent("NotesV7.storedata")
+        try run(["CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY)"], in: older)
+        var other: OpaquePointer?
+        try #require(sqlite3_open(older.path, &other) == SQLITE_OK)
+        defer { sqlite3_close(other) }
+        try #require(sqlite3_exec(other, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK)
+
+        let folder = directory.url
+        let list = try await makeServer().executeToolCall(name: "list_folders", arguments: [:])
+        #expect(await texts(try makeServer(accounts: { try OlderNotesStore.accountNames(in: folder) }), "list_folders") == [list, """
             Notes can have accounts that are not in the store that this server reads, and it could not be checked: \
             SQL step failed (code 5): database is locked
-            """)
+            """])
+    }
+
+    // spectra-scenario: notes-store-reading / Accounts are outside the store / account that both stores have
+    @Test func `An account that the store has too is not named`() async throws {
+        let server = try await makeServer(accounts: { ["Home", "Office"] })
+        #expect(server.notice(after: "list_folders", arguments: [:])?.hasSuffix(": Office.") == true)
+        #expect(server.notice(after: "list_folders", arguments: ["account": "Home"]) == nil)
+        #expect(await texts(try makeServer(accounts: { ["Home"] }), "list_folders").count == 1)
     }
 
     // spectra-scenario: notes-store-reading / Accounts are outside the store / accounts of the older store
