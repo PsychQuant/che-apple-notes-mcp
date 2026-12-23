@@ -25,6 +25,7 @@ import Testing
         #expect(LaunchMode([word]) == mode)
         #expect(LaunchMode([word, "--cli", "list_notes"]) == mode)
         #expect(LaunchMode(["--cli", word]) == mode)
+        #expect(LaunchMode(["--cli", "--limit", word]) == mode)
         #expect(LaunchMode(["--cli", "list_notes", word]) == mode)
         #expect(LaunchMode(["--cli", "list_notes", "--limit", "5", word]) == mode)
     }

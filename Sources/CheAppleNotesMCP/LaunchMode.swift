@@ -19,7 +19,9 @@ enum LaunchMode: Equatable {
     /// The words without the values of the options after `--cli <tool>`. Those
     /// belong to the tool, also when one of them is `-v` or `--help`.
     private static func wordsOfTheProgram(_ words: [String]) -> [String] {
-        guard let cli = words.firstIndex(of: "--cli") else { return words }
+        guard let cli = words.firstIndex(of: "--cli"),
+              cli + 1 < words.count, !words[cli + 1].hasPrefix("--")
+        else { return words }
         var own = Array(words[...cli])
         var index = cli + 1
         while index < words.count {
