@@ -367,7 +367,7 @@ The earlier state SHALL be read from Notes and not from the SQLite store, which 
 ---
 ### Requirement: A failed undo SHALL NOT be reported or recorded as done
 
-When Notes answers an undo with an error, the tool SHALL NOT answer `undone: true`. When the error says that the note or its folder does not exist, `undo` SHALL answer `undone: false` with the reason and remove the operation from the undo history. For any other error, and for one that comes after `undo` of an `update_note` wrote the old body, the tool SHALL return the error and keep the operation, so that `undo` can be called again. One case is different: when Notes answers with an error while a deleted note is made again, the note may exist already, so `undo` SHALL answer `undone: false`, name the error in the reason, and remove the operation. An older `delete_note` of the same note in the undo history, also one that names the note in another letter case, SHALL then not make the note again: `undo` of it SHALL answer `undone: false` with the reason that the note may have been made again in the folder from which the later delete took it, which can be another folder than the one of this step, SHALL carry the title and the body that this step captured, and SHALL change nothing in Notes. Only error -1728 before the note was made says that it does not exist; the older steps then stay as they are. After `undo` moved a note back to its folder, it SHALL ask Notes nothing more about the note, because an error to such a question tells nothing about the move. When the operation is removed because the note no longer exists, or may have been made again, the answer SHALL carry a captured body in `captured_title` and `captured_body_html`. An operation SHALL become available to `redo` only after its undo worked.
+When Notes answers an undo with an error, the tool SHALL NOT answer `undone: true`. When the error says that the note or its folder does not exist, `undo` SHALL answer `undone: false` with the reason and remove the operation from the undo history. For any other error, and for one that comes after `undo` of an `update_note` wrote the old body, the tool SHALL return the error and keep the operation, so that `undo` can be called again. One case is different: when Notes answers with an error while a deleted note is made again, and the error does not say that nothing was done, the note may exist already, so `undo` SHALL answer `undone: false`, name the error in the reason, and remove the operation. An older `delete_note` of the same note in the undo history, also one that names the note in another letter case, SHALL then not make the note again: `undo` of it SHALL answer `undone: false` with the reason that the note may have been made again in the folder from which the later delete took it, which can be another folder than the one of this step, SHALL carry the title and the body that this step captured, and SHALL change nothing in Notes. Only error -1728 before the note was made says that it does not exist; the older steps then stay as they are. After `undo` moved a note back to its folder, it SHALL ask Notes nothing more about the note, because an error to such a question tells nothing about the move. When the operation is removed because the note no longer exists, or may have been made again, the answer SHALL carry a captured body in `captured_title` and `captured_body_html`. An operation SHALL become available to `redo` only after its undo worked.
 
 #### Scenario: Undo meets an error
 
@@ -445,6 +445,12 @@ When Notes answers an undo with an error, the tool SHALL NOT answer `undone: tru
 - **GIVEN** a deleted note with title `Groceries` or `Shopping list` and body `<div>Groceries</div><div>milk</div>` that was removed from Recently Deleted
 - **WHEN** Notes makes the note again and then answers the write of the title, or the question for the id, with error -1712, -1728 or -609, and `undo` is called twice
 - **THEN** the first answer is `undone: false` with the number of the error in the reason and the title and body of the note, the second says that the history is empty, and one note was made
+
+##### Example: new note that Notes was not asked for
+
+- **GIVEN** a deleted note that was removed from Recently Deleted
+- **WHEN** `undo` is called twice, and the first time the request for the new note ends in error -1743 or -600
+- **THEN** the first answer is that error, the second is `undone: true`, and there is one note
 
 ##### Example: moved note is not found under its old id
 
@@ -581,7 +587,7 @@ Notes removes a note for good when it is deleted while it is in Recently Deleted
 ---
 ### Requirement: Batch tools SHALL say what was done when they stop
 
-`create_notes_batch`, `move_notes_batch` and `delete_notes_batch` SHALL do their items one at a time in the order given, and SHALL stop at the first item that fails. The answer SHALL then be an error whose text has the reason and a JSON object that says what was done. For `move_notes_batch` the object SHALL have the ids in `moved`, `failed` and `not_tried`; for `delete_notes_batch` the ids in `deleted`, `already_in_recently_deleted`, `failed` and `not_tried`; for `create_notes_batch` the ids of the new notes in `ids`, their number in `count`, and in `failed_index` the place in `notes` of the entry that failed, counted from 0. When the item failed after Notes was asked to write it, the text SHALL say that the item may have been done all the same, unless Notes says before the first change that the note or the folder does not exist (error -1728). A tool that moves a note to a folder that is given by name SHALL NOT read the note again after the move, so that a failure of that read cannot make a moved note count as failed. An id or an entry that is not valid SHALL be refused before the first item, with an error that has no JSON object; nothing was done then. The ids in the object are those that were handed to Notes. `create_notes_batch` SHALL record each note in the undo history as soon as it is made, so that a later failure does not leave it out.
+`create_notes_batch`, `move_notes_batch` and `delete_notes_batch` SHALL do their items one at a time in the order given, and SHALL stop at the first item that fails. The answer SHALL then be an error whose text has the reason and a JSON object that says what was done. For `move_notes_batch` the object SHALL have the ids in `moved`, `failed` and `not_tried`; for `delete_notes_batch` the ids in `deleted`, `already_in_recently_deleted`, `failed` and `not_tried`; for `create_notes_batch` the ids of the new notes in `ids`, their number in `count`, and in `failed_index` the place in `notes` of the entry that failed, counted from 0. When the item failed after Notes was asked to write it, the text SHALL say that the item may have been done all the same, unless the error says that nothing was done, as the requirement on a write whose outcome is not known tells. A tool that moves a note to a folder that is given by name SHALL NOT read the note again after the move, so that a failure of that read cannot make a moved note count as failed. An id or an entry that is not valid SHALL be refused before the first item, with an error that has no JSON object; nothing was done then. The ids in the object are those that were handed to Notes. `create_notes_batch` SHALL record each note in the undo history as soon as it is made, so that a later failure does not leave it out.
 
 #### Scenario: Item in the middle fails
 
@@ -609,7 +615,7 @@ Notes removes a note for good when it is deleted while it is in Recently Deleted
 #### Scenario: Notes does not say whether the item was done
 
 - **WHEN** an item of a batch fails
-- **THEN** the text says that the item may have been done all the same only when Notes was asked to write it and did not say before the first change that the note or the folder does not exist
+- **THEN** the text says that the item may have been done all the same only when Notes was asked to write it and the error does not say that nothing was done
 
 ##### Example: write or look fails
 
@@ -628,6 +634,8 @@ Notes removes a note for good when it is deleted while it is in Recently Deleted
 | `create_notes_batch` | make the note | -1728 | not said |
 | `move_notes_batch` | move the note | -1728 | not said |
 | `delete_notes_batch` | delete the note | -1728 | not said |
+| each of the three | write the note | -1743 | not said |
+| each of the three | write the note | -600 | not said |
 | `delete_notes_batch` | ask whether there is the note | -1712 | not said |
 
 #### Scenario: Moved note is not found under its old id
@@ -715,11 +723,11 @@ Notes takes the title of a note from the first line of a body that is written. A
 ---
 ### Requirement: Undo SHALL NOT pass over a write whose outcome is not known
 
-Notes can answer a write with an error, or not in time, after it made the change, in full or in part. When the write of `create_note`, of an entry of `create_notes_batch`, of `update_note`, `delete_note` or `move_note`, or of a `redo` ends in an error, its outcome is therefore not known, unless Notes says before the first change that the note or the folder does not exist (error -1728). `update_note` writes the body and then the title, and `create_note` makes the note and then reads its id: when -1728 comes after the first of these steps was done, the outcome SHALL count as not known, and the error SHALL still name -1728. After its last write, `update_note` SHALL ask Notes nothing more, because an error to such a question tells nothing about the change; the same holds for `undo` of an `update_note`. Every other error counts, also one with which macOS refuses the request, such as -1743, because the server does not tell these apart. The error of the call SHALL then say that the change may have been made. When the call would have changed the title or the body of a note, or deleted it, and the note could be read just before the write, the error SHALL carry what it contained at that moment: the title in `captured_title`, and the body in `captured_body_html` unless the note is locked. It SHALL do so also with `--cli`, for a delete that `undo` could not revert, and for a `redo`. The undo history SHALL get a step for the write, and the redo history SHALL be empty after it, as after a write that worked. `undo` of that step SHALL answer `undone: false` with the reason that the outcome is not known, SHALL carry the same title and body, SHALL change nothing in Notes, and SHALL remove the step, so that only another `undo` reaches the change before it. `undo` SHALL NOT try to revert the write, because writing the old body again would cost the note its attachments when the change was not made. A call that ends before it asks Notes for the write, and error -1728 before the first change, SHALL leave no step.
+Notes can answer a write with an error, or not in time, after it made the change, in full or in part. When the write of `create_note`, of an entry of `create_notes_batch`, of `update_note`, `delete_note` or `move_note`, or of a `redo` ends in an error, its outcome is therefore not known, unless the error says that nothing was done: the note or the folder does not exist (-1728), macOS does not let the server ask Notes (-1743), Notes is not running (-600), or the script does not compile. This list is closed. `update_note` writes the body and then the title, and `create_note` makes the note and then reads its id: when one of these numbers comes after the first of these steps was done, the outcome SHALL count as not known, and the error SHALL still name the number. After its last write, `update_note` SHALL ask Notes nothing more, because an error to such a question tells nothing about the change; the same holds for `undo` of an `update_note`. Every other error counts, also -609, with which the connection to Notes ends while it can be at work. The error of the call SHALL then say that the change may have been made. When the call would have changed the title or the body of a note, or deleted it, and the note could be read just before the write, the error SHALL carry what it contained at that moment: the title in `captured_title`, and the body in `captured_body_html` unless the note is locked. It SHALL do so also with `--cli`, for a delete that `undo` could not revert, and for a `redo`. The undo history SHALL get a step for the write, and the redo history SHALL be empty after it, as after a write that worked. `undo` of that step SHALL answer `undone: false` with the reason that the outcome is not known, SHALL carry the same title and body, SHALL change nothing in Notes, and SHALL remove the step, so that only another `undo` reaches the change before it. `undo` SHALL NOT try to revert the write, because writing the old body again would cost the note its attachments when the change was not made. A call that ends before it asks Notes for the write, and an error that says that nothing was done, SHALL leave no step.
 
 #### Scenario: Write ends in an error
 
-- **WHEN** Notes answers a write with an error, but not with -1728 before the first change
+- **WHEN** a write ends in an error that does not say that nothing was done
 - **THEN** the caller learns that the change may have been made, and the next `undo` changes nothing
 
 ##### Example: answer comes too late
@@ -760,7 +768,7 @@ Notes can answer a write with an error, or not in time, after it made the change
 
 ##### Example: stops between the body and the title
 
-- **GIVEN** note PK 3 with title `Groceries` and body `<div>Groceries</div><div>milk</div>`, a note `Older` made by `create_note` after it, and a Notes that writes a body and then answers the write of the title with error -1712 or -1728
+- **GIVEN** note PK 3 with title `Groceries` and body `<div>Groceries</div><div>milk</div>`, a note `Older` made by `create_note` after it, and a Notes that writes a body and then answers the write of the title with error -1712, -1728, -600 or -1743
 - **WHEN** `update_note` sets only the body `<div>bread</div>`, with an undo history and with `--cli`, and `undo` is called where there is a history
 - **THEN** the note has the new body and the title `bread`; the error names the number, says that the change may have been made, and has the old title and body; `undo` answers `undone: false` with the same content and changes nothing
 
@@ -772,13 +780,19 @@ Notes can answer a write with an error, or not in time, after it made the change
 
 ##### Example: new note without an id
 
-- **GIVEN** a note `Older` made by `create_note`, and a Notes that makes a note and then answers the question for its id with error -1712 or -1728
+- **GIVEN** a note `Older` made by `create_note`, and a Notes that makes a note and then answers the question for its id with error -1712, -1728, -600 or -1743
 - **WHEN** `create_note`, or `create_notes_batch` with one entry, and then `undo` are called
 - **THEN** the error says that the note may have been made, and `undo` answers `undone: false` and changes nothing
 
 ##### Example: nothing to write to
 
 - **GIVEN** the test store, a note `Older` made by `create_note`, and a Notes that answers every write with error -1728
+- **WHEN** each call of the first example is made
+- **THEN** no error says that the change may have been made, and the undo depth stays 1
+
+##### Example: Notes is not asked
+
+- **GIVEN** the same store and note, and a macOS that answers every write with error -1743 or -600, or a script that does not compile
 - **WHEN** each call of the first example is made
 - **THEN** no error says that the change may have been made, and the undo depth stays 1
 
