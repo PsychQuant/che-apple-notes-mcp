@@ -184,18 +184,18 @@ enum NoteScriptBuilder {
     // MARK: - Notes (read fallback — used when SQLite unavailable)
 
     static func listNotesInFolder(folderName: String, account: String?, limit: Int?) -> String {
-        let target: String
-        if let a = account {
-            target = "folder \(AppleScriptEscape.quote(folderName)) of account \(AppleScriptEscape.quote(a))"
-        } else {
-            target = "folder \(AppleScriptEscape.quote(folderName))"
-        }
+        let name = AppleScriptEscape.quote(folderName)
+        let place = account.map { " of account \(AppleScriptEscape.quote($0))" } ?? ""
         let limitClause = limit.map { "\nif (count of out) ≥ \($0) then exit repeat" } ?? ""
         return """
         tell application "Notes"
+            set found to (every folder\(place) whose name is \(name))
+            if found is {} then get folder \(name)\(place) -- the error of Notes for a folder that does not exist
             set out to {}
-            repeat with n in notes of \(target)\(limitClause)
-                set end of out to (id of n) & "\t" & (name of n) & "\t" & ((creation date of n) as string) & "\t" & ((modification date of n) as string) & "\t" & ((shared of n) as string)
+            repeat with f in found
+                repeat with n in notes of f\(limitClause)
+                    set end of out to (id of n) & "\t" & (name of n) & "\t" & ((creation date of n) as string) & "\t" & ((modification date of n) as string) & "\t" & ((shared of n) as string)
+                end repeat
             end repeat
             return out
         end tell

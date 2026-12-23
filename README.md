@@ -264,6 +264,8 @@ When folder names collide across accounts (e.g., "Notes" on iCloud and On My Mac
 }
 ```
 
+`list_notes` with a `folder` name lists the notes of every folder that has this name. Give `account` for the folders of one account, or `folder_id` for one folder.
+
 Available account names typically include `iCloud`, `On My Mac`, plus any configured accounts (Gmail, Yahoo, etc.). Use `list_folders` to inspect.
 
 ## Known Limits

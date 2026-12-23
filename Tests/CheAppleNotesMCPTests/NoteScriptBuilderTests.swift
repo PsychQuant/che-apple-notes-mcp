@@ -83,9 +83,16 @@ import Testing
 
     // MARK: - Notes read fallback
 
-    @Test func listNotesInFolderEmitsRepeatLoop() {
-        let s = NoteScriptBuilder.listNotesInFolder(folderName: "Inbox", account: nil, limit: nil)
-        #expect(s.contains("repeat with n in notes of folder \"Inbox\""))
+    // spectra-scenario: notes-store-reading / Several folders have the name / script without the store
+    @Test func listNotesInFolderReadsEveryFolderWithTheName() {
+        let everywhere = NoteScriptBuilder.listNotesInFolder(folderName: "Inbox", account: nil, limit: nil)
+        #expect(everywhere.contains("set found to (every folder whose name is \"Inbox\")"))
+        #expect(everywhere.contains("if found is {} then get folder \"Inbox\""))
+        #expect(everywhere.contains("repeat with f in found"))
+        #expect(everywhere.contains("repeat with n in notes of f"))
+        let inAccount = NoteScriptBuilder.listNotesInFolder(folderName: "Inbox", account: "Home", limit: 2)
+        #expect(inAccount.contains("set found to (every folder of account \"Home\" whose name is \"Inbox\")"))
+        #expect(inAccount.contains("if found is {} then get folder \"Inbox\" of account \"Home\""))
     }
 
     @Test func listNotesInFolderScriptReportsSharedFlag() {

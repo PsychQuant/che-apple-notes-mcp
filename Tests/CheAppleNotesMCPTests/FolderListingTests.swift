@@ -15,7 +15,7 @@ import Testing
 
     /// The folder store of `openspec/specs/notes-store-reading/spec.md`, made
     /// from the test store of the note-undo tests.
-    private func makeServer(hiddenColumn: Bool = false, deletedFolders: Bool = false) async throws -> CheAppleNotesMCPServer {
+    private func makeServer(hiddenColumn: Bool = false, deletedFolders: Bool = false, sameName: Bool = false) async throws -> CheAppleNotesMCPServer {
         _ = try TestStore.makeReader(in: directory)
         let url = directory.url.appendingPathComponent("NoteStore.sqlite")
         var statements = [
@@ -33,6 +33,18 @@ import Testing
                 INSERT INTO ZICCLOUDSYNCINGOBJECT
                     (Z_PK, Z_ENT, ZIDENTIFIER, ZTITLE2, ZOWNER, ZSORTORDER, ZSERVERSHAREDATA, ZMARKEDFORDELETION)
                 VALUES (5, 15, 'FOLDER-5', 'Inbox', 1, -1, NULL, 1), (6, 15, 'FOLDER-6', 'Old', 1, 0, X'01', 1)
+                """)
+        }
+        if sameName {
+            // `Inbox` again, inside `Archive` and in the account `Work`, and `inbox`, which is another name.
+            statements.append("INSERT INTO ZICCLOUDSYNCINGOBJECT (Z_PK, Z_ENT, ZIDENTIFIER, ZNAME) VALUES (20, 14, 'ACCT-20', 'Work')")
+            statements.append("""
+                INSERT INTO ZICCLOUDSYNCINGOBJECT (Z_PK, Z_ENT, ZIDENTIFIER, ZTITLE2, ZOWNER, ZPARENT)
+                VALUES (21, 15, 'FOLDER-21', 'Inbox', 1, 4), (22, 15, 'FOLDER-22', 'Inbox', 20, NULL), (23, 15, 'FOLDER-23', 'inbox', 1, NULL)
+                """)
+            statements.append("""
+                INSERT INTO ZICCLOUDSYNCINGOBJECT (Z_PK, Z_ENT, ZIDENTIFIER, ZTITLE1, ZFOLDER, ZMODIFICATIONDATE1)
+                VALUES (31, 12, 'NOTE-31', 'Inner', 21, 300), (32, 12, 'NOTE-32', 'Office', 22, 200), (33, 12, 'NOTE-33', 'Small', 23, 400)
                 """)
         }
         var db: OpaquePointer?
@@ -114,6 +126,24 @@ import Testing
             _ = try await server.executeToolCall(name: "list_notes", arguments: arguments)
         }
         #expect(error?.errorDescription == message)
+    }
+
+    // spectra-scenario: notes-store-reading / Several folders have the name / same name in three places
+    @Test(arguments: [
+        (["folder": "Inbox"], ["Groceries", "Inner", "Office"]), (["folder": "Inbox", "account": "Home"], ["Groceries", "Inner"]),
+        (["folder": "Inbox", "account": "Work"], ["Office"]), (["folder": "Inbox", "limit": 2], ["Inner", "Office"]),
+        (["folder": "Inbox", "folder_id": "FOLDER-22"], ["Office"])
+    ] as [([String: Value], Set<String>)])
+    func listNotesHasTheNotesOfEveryFolderWithTheName(arguments: [String: Value], titles: Set<String>) async throws {
+        let notes = try await call("list_notes", arguments, on: makeServer(sameName: true))
+        #expect(Set(notes.keys) == titles)
+    }
+
+    // spectra-scenario: notes-store-reading / Several folders have the name / answer tells the account
+    @Test func listNotesTellsTheAccountOfEachNote() async throws {
+        let notes = try await call("list_notes", ["folder": "Inbox"], on: makeServer(sameName: true))
+        #expect(notes["Office"]?["account"] as? String == "Work")
+        #expect(notes["Inner"]?["account"] as? String == "Home")
     }
 
     // spectra-scenario: notes-store-reading / Store has a deleted folder / deleted folders are not listed
