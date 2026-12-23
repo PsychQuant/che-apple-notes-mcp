@@ -136,9 +136,9 @@ class FakeNotes: NotesScripting {
 
     func updateNote(id: String, newTitle: String?, newBodyHTML: String?) throws -> String {
         try write("update \(id)")
-        let title = try newTitle ?? note(id).title
+        let title = try note(id).title
         if let newBodyHTML { setBody(newBodyHTML, of: id) }
-        notes[id]?.title = title
+        notes[id]?.title = newTitle ?? title
         return id
     }
 

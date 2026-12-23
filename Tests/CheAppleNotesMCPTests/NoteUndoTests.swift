@@ -191,6 +191,19 @@ import Testing
         #expect(notes.notes == before)
     }
 
+    // spectra-scenario: note-undo / Update is undone / title was changed after an update of the body
+    @Test func `Undo of a body change restores the title too`() async throws {
+        let server = try await makeServer()
+        let before = notes.notes
+        _ = try await call(server, "update_note", [
+            "id": .string(TestStore.noteID), "body_html": .string("<div>other</div>")
+        ])
+        notes.notes[TestStore.noteID]?.title = "Renamed"
+
+        _ = try await call(server, "undo")
+        #expect(notes.notes == before)
+    }
+
     // spectra-scenario: note-undo / Update is undone / title only
     @Test func `Undo of a title change does not write the body`() async throws {
         let server = try await makeServer()
