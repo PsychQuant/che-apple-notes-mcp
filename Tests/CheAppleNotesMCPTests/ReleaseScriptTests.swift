@@ -176,7 +176,7 @@ import Testing
         #expect(!result.dist)
     }
 
-    // spectra-scenario: release-files / Files change after the build / changes that are not committed
+    // spectra-scenario: release-files / Files change after the build / changes after the build
     @Test(arguments: ["sign", "notarize", "pack"])
     func `A later step with changes that are not committed is refused`(step: String) throws {
         let result = try runWithProgram(step, changes: " M mcpb/PRIVACY.md")
