@@ -759,7 +759,7 @@ Notes can answer a write with an error, or not in time, after it made the change
 
 A folder counts as Recently Deleted when it has exactly that name, compared code point by code point, and is directly in an account. When Notes does not tell the name of the folder, or tells that name but not what the folder is in, the folder is not known, and the note SHALL NOT be deleted. A failure before the delete SHALL NOT count as a change that may have been made; a failure of the delete itself is subject to the requirement on a write whose outcome is not known. When `redo` finds the note in Recently Deleted only in this script, or its folder is not known there, it SHALL answer `redone: false` as when it had found that before.
 
-When `delete_note` finds the note in Recently Deleted only in this script, it SHALL answer `deleted: false` with a `reason` and with `undo_available: false`. When its folder is not known there, or the look fails, the call SHALL be an error that does not say that the note may have been deleted. In both cases the undo history SHALL stay as it is. When Notes told in the read that the note is in Recently Deleted, `delete_note` deletes it permanently. When Notes did not tell the folder in the read, or the read failed, it deletes the note without this look, and its answer has `undo_available: false`.
+When `delete_note` finds the note in Recently Deleted only in this script, it SHALL answer `deleted: false` with a `reason` and with `undo_available: false`. When its folder is not known there, or the look fails, the call SHALL be an error that does not say that the note may have been deleted. When the note was in Recently Deleted or its folder was not known, the answer or the error SHALL say that another `delete_note` can delete it permanently. In all these cases the undo history SHALL stay as it is. When Notes told in the read that the note is in Recently Deleted, `delete_note` deletes it permanently. When Notes did not tell the folder in the read, or the read failed, it deletes the note without this look, and its answer has `undo_available: false`.
 
 #### Scenario: Note goes to Recently Deleted meanwhile
 
@@ -828,7 +828,7 @@ When `delete_note` finds the note in Recently Deleted only in this script, it SH
 
 | Notes answers | Error |
 | ------------- | ----- |
-| a folder without a name | the folder is not known, and nothing was deleted |
+| a folder without a name | the folder is not known, nothing was deleted, and another `delete_note` could delete the note permanently |
 | error -1712 for whether there is the note | -1712 |
 | that there is no such note | -1728 |
 
