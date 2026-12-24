@@ -339,7 +339,7 @@ This runs the four steps of `scripts/release.sh`, which can also be called one a
 |------|--------------|
 | `build` | Builds the commit that is checked out, in a clean copy, for arm64 and x86_64, and joins the two. Refuses when the version is not the same in the three files that have it. Takes the versions of the packages from `Package.resolved` and no others, and stops when they do not fit `Package.swift`. Does not use the flags with which the Makefile gets around a version of the MCP SDK that Swift 6 refuses; with such a version the build ends in an error. Removes the debug symbols and the paths of the toolchain, so that the program has no paths of the Mac that built it. |
 | `sign` | Signs with the Developer ID, the hardened runtime and `Sources/CheAppleNotesMCP/Entitlements.plist`, and checks the result. Needs `DEVELOPER_ID`. |
-| `notarize` | Sends the program to Apple, waits for the answer, and checks that macOS accepts the program. Needs `NOTARY_PROFILE`. |
+| `notarize` | Sends the program to Apple, waits for the answer, and checks that macOS accepts the program. The Mac can know the answer some minutes later than Apple gave it, so the check is made again every 30 seconds, for up to 15 minutes. When that is not enough, the error says that Apple accepted the program: do not send it again, and run `scripts/release.sh pack` later, which makes the check once more. Needs `NOTARY_PROFILE`. |
 | `pack` | Makes `CheAppleNotesMCP.sha256` and `che-apple-notes-mcp.mcpb`. Downloads a fixed version of the tool that checks the manifest, with `npm`. Refuses a program that Apple has not notarized. |
 
 The files are in `dist/`. The script does not change the version, and it makes no tag and no GitHub release.

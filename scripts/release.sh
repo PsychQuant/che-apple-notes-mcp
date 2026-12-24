@@ -3,7 +3,7 @@
 #
 #   scripts/release.sh build       both architectures in one file
 #   scripts/release.sh sign        Developer ID and hardened runtime; needs DEVELOPER_ID
-#   scripts/release.sh notarize    sends the file to Apple and waits; needs NOTARY_PROFILE
+#   scripts/release.sh notarize    sends the file to Apple and waits, then until this Mac knows it; needs NOTARY_PROFILE
 #   scripts/release.sh pack        the .sha256 and the .mcpb, only of a file that Apple has notarized
 #   scripts/release.sh all         the four steps, in this order
 #
@@ -27,6 +27,10 @@ COMMIT=dist/.commit
 # this time, so that nothing newer runs unseen in a release.
 VALIDATOR=@anthropic-ai/mcpb@2.1.2
 VALIDATOR_TIME=2026-12-23T00:00:00+08:00
+# This Mac can know some minutes later than Apple that a program is notarized. How often it is
+# asked again, and for how long, in seconds.
+ASK_EVERY=30
+ASK_FOR=900
 
 fail() { echo "Error: $*" >&2; exit 1; }
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$2" 2>/dev/null || true; }
@@ -159,10 +163,32 @@ sign() {
     echo "Signed $BINARY"
 }
 
+# Asks this Mac once. Says what is wrong and fails when the program is not notarized for it.
+ask_notarized() {
+    local said
+    said=$(codesign --verify --strict --all-architectures -R=notarized --check-notarization "$1" 2>&1) ||
+        { echo "Apple has not notarized $1${said:+: $said}"; return 1; }
+    grep -q '^source=Notarized Developer ID$' <<<"$(spctl -a -vvv -t install "$1" 2>&1)" || { echo "macOS does not accept $1 as notarized"; return 1; }
+}
+
 check_notarized() {
+    local answer
     check_signature "$1"
-    codesign --verify --strict --all-architectures -R=notarized --check-notarization "$1" || fail "Apple has not notarized $1"
-    grep -q '^source=Notarized Developer ID$' <<<"$(spctl -a -vvv -t install "$1" 2>&1)" || fail "macOS does not accept $1 as notarized"
+    answer=$(ask_notarized "$1") || fail "$answer"
+}
+
+# Only for a program that Apple has accepted.
+wait_notarized() {
+    local answer end
+    end=$(($(date +%s) + ASK_FOR))
+    while true; do
+        check_signature "$1"
+        answer=$(ask_notarized "$1") && return
+        [ "$(date +%s)" -lt "$end" ] ||
+            fail "Apple accepted the file, but this Mac does not find it notarized after $((ASK_FOR / 60)) minutes:"$'\n'"$answer"$'\n'"The file does not have to be sent again; run scripts/release.sh pack later, which asks this Mac again"
+        echo "Apple accepted the file, but this Mac does not find it notarized yet; asking again in $ASK_EVERY seconds"
+        sleep "$ASK_EVERY"
+    done
 }
 
 notarize() {
@@ -176,7 +202,7 @@ notarize() {
     ditto -c -k "$BINARY" "$work/$NAME.zip"
     xcrun notarytool submit "$work/$NAME.zip" --keychain-profile "$NOTARY_PROFILE" --wait --timeout 30m 2>&1 | tee "$work/log" || true
     grep -qE '^ *status: Accepted' "$work/log" || fail "Apple did not accept the file; when there is an id above, xcrun notarytool log gives the reason"
-    check_notarized "$BINARY"
+    wait_notarized "$BINARY"
     echo "Notarized $BINARY"
 }
 
