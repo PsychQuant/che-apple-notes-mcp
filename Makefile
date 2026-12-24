@@ -12,7 +12,7 @@ release:
 	swift build -c release $(FALLBACK_FLAGS)
 
 # The files of a release, signed and notarized, in dist/. Nothing is published.
-# Needs DEVELOPER_ID and NOTARY_PROFILE; see "Signing and notarization" in the README.
+# Needs DEVELOPER_ID and NOTARY_PROFILE; see "Signing and Notarization" in the README.
 release-signed:
 	./scripts/release.sh all
 

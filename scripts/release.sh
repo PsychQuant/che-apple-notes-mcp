@@ -43,7 +43,7 @@ need_profile() {
 # What goes into a release is what the commit has, in every step.
 need_clean() {
     local changes
-    changes=$(git status --porcelain)
+    changes=$(git status --porcelain --untracked-files=normal)
     [ -z "$changes" ] || fail "there are changes that are not committed, and the release is made from the commit:"$'\n'"$changes"
 }
 
@@ -77,8 +77,18 @@ check_program() {
     done
 }
 
+# The absolute paths where the program looks for libraries, without the ones of macOS. An error when
+# otool finds no program: it can print that and end with 0.
+rpaths() {
+    otool -l "$1" | awk '
+        /^Load command/ { found = 1 }
+        / LC_RPATH$/ { rpath = 1 }
+        rpath && $1 == "path" { rpath = 0; sub(/^ *path /, ""); sub(/ \(offset [0-9]+\)$/, ""); if (/^\// && !/^\/usr\/lib\//) print }
+        END { exit !found }' | sort -u
+}
+
 build() {
-    local work arch products rpath paths
+    local work arch products product rpath paths
     version >/dev/null
     need_clean
     work=$(mktemp -d)
@@ -88,21 +98,32 @@ build() {
     echo "Building $(git rev-parse --short HEAD) for arm64 and x86_64"
     # Without the flags of the Makefile for a version of the SDK that Swift 6 refuses: the build then ends in an error.
     for arch in arm64 x86_64; do
-        (cd "$work/source" && swift build -c release --arch $arch --scratch-path "$work/$arch") >"$work/$arch.log" 2>&1 &
+        # The option takes the versions of Package.resolved and no others, and ends in an error when they do not fit Package.swift.
+        (cd "$work/source" && swift build -c release --force-resolved-versions --arch $arch --scratch-path "$work/$arch" && touch "$work/$arch.built") >"$work/$arch.log" 2>&1 &
     done
     wait
     products=()
     for arch in arm64 x86_64; do
+        [ -f "$work/$arch.built" ] || {
+            tail -20 "$work/$arch.log" >&2
+            ! grep -q 'error:.* resolved file' "$work/$arch.log" ||
+                fail "Package.resolved is missing or does not fit Package.swift; the README says how to update it, below Signing and Notarization"
+            fail "the build for $arch ended in an error"
+        }
         # The folder of the products differs between the versions of Swift.
-        products+=("$(find "$work/$arch" -name $NAME -type f -perm +111 -not -path '*.dSYM*')")
-        [ -f "${products[${#products[@]} - 1]}" ] || { tail -20 "$work/$arch.log" >&2; fail "no program, or more than one, was built for $arch"; }
+        product=$(find "$work/$arch" -name $NAME -type f -perm +111 -not -path '*.dSYM*')
+        [ -f "$product" ] || fail "no program, or more than one, was built for $arch"
+        products+=("$product")
     done
     lipo -create "${products[@]}" -output "$work/$NAME"
     # Without these two, the program has paths of the Mac that built it.
     strip -S "$work/$NAME"
-    for rpath in $(otool -l "$work/$NAME" | grep -A2 LC_RPATH | awk '/path/ { print $2 }' | grep '^/' | grep -v '^/usr/lib/' | sort -u); do
-        install_name_tool -delete_rpath "$rpath" "$work/$NAME"
-    done
+    paths=$(rpaths "$work/$NAME")
+    while IFS= read -r rpath; do
+        [ -z "$rpath" ] || install_name_tool -delete_rpath "$rpath" "$work/$NAME"
+    done <<<"$paths"
+    paths=$(rpaths "$work/$NAME")
+    [ -z "$paths" ] || fail "the program still looks for libraries in:"$'\n'"$paths"
     # Here `-` means every byte of the file, not the standard input. Without it most of the text is not looked at.
     strings - "$work/$NAME" >"$work/strings"
     paths=$(grep -E '/(Users|Applications|Library/Developer|Volumes|opt|private|var/folders|tmp)/' "$work/strings" || [ $? -eq 1 ])
