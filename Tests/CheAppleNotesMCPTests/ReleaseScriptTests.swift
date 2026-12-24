@@ -209,12 +209,15 @@ import Testing
     }
 
     // spectra-scenario: release-files / Program is built / search paths that cannot be read or stay
-    @Test(arguments: [("fails", nil), ("no program", nil), ("stays", "the program still looks for libraries in:\n/a toolchain/lib")] as [(String, String?)])
-    func `A build whose search paths are not known to be right is refused`(otool: String, reason: String?) throws {
+    @Test(arguments: [
+        ("fails", "the search paths of the program could not be read"), ("no program", "the search paths of the program could not be read"),
+        ("stays", "the program still looks for libraries in:\n/a toolchain/lib"),
+    ])
+    func `A build whose search paths are not known to be right is refused`(otool: String, reason: String) throws {
         let result = try runWithProgram("build", otool: otool)
         #expect(result.status == 1)
         #expect(result.files == Self.oldFiles)
-        if let reason { #expect(result.error == "Error: \(reason)\n") }
+        #expect(result.error == "Error: \(reason)\n")
     }
 
     // spectra-scenario: release-files / Package versions are read / versions that do not fit
