@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
 Some calls that reported success before are refused now, for example a `delete_note` when the server cannot find out where the note is, and calls with an argument of the wrong type; "Changed" lists them. This version adds no tools.
 
 ### Changed
@@ -45,6 +47,13 @@ Some calls that reported success before are refused now, for example a `delete_n
 - When `undo` makes a deleted note again, only the id of the note is replaced in the other steps. A folder with that id in its name was named wrongly in the description of a move. (#64)
 - When Notes answers with an empty id for a new note, `create_note`, `create_notes_batch` and `undo` say that the note may have been made. They took the empty text for the id. This was not seen in Notes. (#64)
 - An MCP call with a text that the library decoded as data, deep inside lists and objects, is refused at once. Each level took twice the time of the one before; the arguments of the tools have two levels at most. (#55)
+
+### Known issues
+
+- A note whose folder Notes never tells can only be deleted in Notes: `delete_note` ends in an error each time, and `delete_notes_batch` stops at it. This was not seen in Notes, only with a test double. (#98)
+- With 0.1.0, writes to older notes that iCloud had synced from another device were reported to fail with `Can't get note id`. This was not checked again. (#7)
+- Nobody has checked yet, on a Mac that has not given the permission, that macOS shows its dialog for Notes when the signed program asks for the first time, and that the answer lasts with the next release. (#102)
+- The full list is in the [open issues](https://github.com/PsychQuant/che-apple-notes-mcp/issues).
 
 ## [0.5.0] - 2026-12-24
 

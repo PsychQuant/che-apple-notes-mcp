@@ -301,7 +301,7 @@ make test-unit      # Pure-function unit tests — safe for CI, no macOS automat
 make test-e2e       # End-to-end tests — requires running Notes.app + permissions
 ```
 
-### Unit tests (`CheAppleNotesMCPTests`, 277 tests as of v0.5.0)
+### Unit tests (`CheAppleNotesMCPTests`, 372 tests as of v0.6.0)
 
 Cover AppleScript escaping, body/HTML formatting, protobuf decoding, SQL query templates, folder hierarchy, note entity, attachment locator, capability detection, share metadata JSON shape, and handler error paths (`ServerHandlerTests` uses a new `init(sqlite:)` test seam to drive handlers with a nil SQLite reader). `NotesStoreReaderTests` runs 4 integration tests against temp SQLite fixtures. No Notes.app, no network access.
 
@@ -362,6 +362,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 | Version | Changes |
 |---------|---------|
+| v0.6.0 | `delete_note` deletes nothing when it cannot find out where the note is, and `delete_folder` refuses a folder with a folder inside. An argument of the wrong type, a `limit` below 0 and `--cli` input that a tool cannot use are errors. Without Full Disk Access, `list_notes` refuses the filters that it left out before, and its notes have `created_at` and `modified_at`. The folder tools take the id that `list_folders` gives, and a read names the accounts that it does not have. |
 | v0.5.0 | A list or an object for an argument that has to be text, and a date filter that cannot be read, are errors; they were left out without a word. `delete_note` leaves a note that has just gone to Recently Deleted there and answers `deleted: false`. `undo` no longer makes a note twice when the history has two deletes of it. |
 | v0.4.0 | `update_note` with a body alone keeps the title; to change it, give `title`. `list_folders`, and `list_notes` with `folder`, work on macOS 27.4. A folder that does not exist, a failed read and a batch `ids` entry that is not text are errors. `undo` and `redo` stop at a change whose outcome is not known, and `delete_notes_batch` no longer removes a note for good that has just gone to Recently Deleted. |
 | v0.3.0 | `undo` and `redo` restore notes and no longer delete one permanently that is in Recently Deleted. The batch tools take their items one at a time and say what they did when they stop; `delete_notes_batch` is slower for it. The binary is signed with a Developer ID and notarized. |
@@ -370,7 +371,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 ## Technical Details
 
-- **Current Version**: v0.5.0
+- **Current Version**: v0.6.0
 - **macOS**: 13.0 or later
 - **Swift**: 6.0+ toolchain (executable target pinned to Swift 5 language mode; test targets use Swift Testing)
 - **MCP SDK**: modelcontextprotocol/swift-sdk 0.12.x
