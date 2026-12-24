@@ -360,9 +360,9 @@ The earlier state SHALL be read from Notes and not from the SQLite store, which 
 
 ##### Example: note is already in Recently Deleted
 
-- **GIVEN** note PK 3 is in Recently Deleted
+- **GIVEN** note PK 3 is in Recently Deleted, and a Notes that tells the id of the folder or does not
 - **WHEN** `delete_note` is called, then `undo`
-- **THEN** the result has `undo_available: false` with a reason, `undo` answers `undone: false`, and no note was made
+- **THEN** the result has `undo_available: false` with the reason that the delete is permanent, `undo` answers `undone: false`, and no note was made
 
 ##### Example: attachments
 
@@ -472,7 +472,7 @@ When Notes answers an undo with an error, the tool SHALL NOT answer `undone: tru
 
 ##### Example: moved note is not found under its old id
 
-- **GIVEN** a `move_note` or a `delete_note` of note PK 3, and a Notes that moves a note but answers a question for its id with error -1728
+- **GIVEN** a `move_note` or a `delete_note` of note PK 3, and a Notes that answers every question for the id of the note with error -1728 once that call was made
 - **WHEN** `undo` is called
 - **THEN** the answer is `undone: true` without `restored_as`, and the only note is in `Inbox` with its title and body
 
@@ -914,7 +914,7 @@ In the fifth row the note is in `Inbox`. In the first five rows the error also s
 | something other than a note | what it answered |
 | the note without its folder | the folder is not known |
 | the note in the folder `Recently Deleted`, without what the folder is in | the folder is not known |
-| the note and the name of its folder, without the id of the folder | the folder is not known |
+| the note and the name of another folder than `Recently Deleted`, without its id | the id of the folder is not known |
 | that there is no such note | -1728 |
 | that the script does not compile | nothing was done |
 
