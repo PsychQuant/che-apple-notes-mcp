@@ -145,32 +145,34 @@ import Testing
         #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 0)
     }
 
-    enum Place: CaseIterable { case readFails, otherAnswer, folderNotTold, levelNotTold, noSuchNote }
+    enum Place: CaseIterable { case readFails, otherAnswer, folderNotTold, levelNotTold, folderIDNotTold, noSuchNote, notCompiled }
 
-    /// The note is in Recently Deleted each time, so a delete that gets through loses it.
+    /// The note is in Recently Deleted, so a delete that gets through loses it. Only without the id of the folder it is in another one.
     // spectra-scenario: note-undo / Look does not allow the delete / delete_note does not know where the note is
     @Test(arguments: Place.allCases, [true, false])
     func `delete_note deletes nothing when it cannot find out where the note is`(place: Place, keepsUndoHistory: Bool) async throws {
         let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes, keepsUndoHistory: keepsUndoHistory)
         _ = try await call(server, "create_note", ["title": "Older"])
-        notes.notes[TestStore.noteID]?.folderID = FakeNotes.trashID
+        if place != .folderIDNotTold { notes.notes[TestStore.noteID]?.folderID = FakeNotes.trashID }
         let (stored, writes) = (notes.notes, notes.writes)
 
         let answer: String
         switch place {
         case .readFails: (notes.readError, answer) = (FakeNotes.timedOut, "-1712")
-        case .otherAnswer: (notes.readError, answer) = (.unexpectedResult("No list."), "No list.")
+        case .otherAnswer: (notes.readError, answer) = (.unexpectedResult("No list"), "No list. Nothing")
         case .folderNotTold: (notes.hidesFolder, answer) = (true, "did not say which folder")
         case .levelNotTold: (notes.hidesLevel, answer) = (true, "did not say which folder")
+        case .folderIDNotTold: (notes.hidesFolderID, answer) = (true, "did not say which folder")
         case .noSuchNote: (notes.readError, answer) = (FakeNotes.noSuchObject, "-1728")
+        case .notCompiled: (notes.readError, answer) = (.notCompiled("No."), "nothing was done")
         }
         let thrown = await #expect(throws: (any Error).self) {
             _ = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])
         }
         let text = try #require(thrown).localizedDescription
         #expect(text.contains(answer))
-        for part in ["Nothing was deleted", "Try again later, or delete the note in Notes", "another delete_note could delete it permanently"] {
-            #expect(text.contains(part) == (place != .noSuchNote))
+        for part in ["Nothing was deleted", "Look in Notes where it is, then try again later or delete it there", "another delete_note could delete it permanently"] {
+            #expect(text.contains(part) == ![.noSuchNote, .notCompiled].contains(place))
         }
         #expect(!text.contains("all the same"))
         #expect(notes.notes == stored)

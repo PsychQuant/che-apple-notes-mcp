@@ -738,7 +738,7 @@ final class CheAppleNotesMCPServer {
         let id = try requireNoteID(args)
         let before: NoteSnapshot
         do { before = try applescript.snapshot(of: id) } catch { throw Self.notDeleted(error) }
-        guard let isGone = before.isInRecentlyDeleted else { throw Self.notDeleted(Self.folderNotTold) }
+        guard let isGone = before.isInRecentlyDeleted, isGone || before.folderID != nil else { throw Self.notDeleted(Self.folderNotTold) }
         var outcome = NotesController.DeleteOutcome.deleted
         try change(.deleted(id), old: .success(before)) {
             // Deleting a note that is in Recently Deleted is permanent. That is done only
@@ -767,12 +767,15 @@ final class CheAppleNotesMCPServer {
 
     /// The error of a `delete_note` that could not find out where the note is and sent no delete.
     private static func notDeleted(_ error: Error) -> Error {
-        guard let error = error as? NotesController.ControllerError, !error.isNoSuchObject else { return error }
-        let advice = "Nothing was deleted, because a delete in Recently Deleted is permanent. Try again later, or delete the note in Notes. Look there first where the note is: another delete_note could delete it permanently."
-        switch error {
-        case .executionFailed(let number, let message): return NotesController.ControllerError.executionFailed(number: number, message: "\(message) \(advice)")
-        case .unexpectedResult(let detail): return NotesController.ControllerError.unexpectedResult("\(detail) \(advice)")
-        case .notCompiled(let message): return NotesController.ControllerError.notCompiled("\(message) \(advice)")
+        func advised(_ text: String) -> String {
+            "\(text)\(text.hasSuffix(".") ? "" : ".") Nothing was deleted, because the note could be in Recently Deleted, where a delete is permanent. Look in Notes where it is, then try again later or delete it there: another delete_note could delete it permanently."
+        }
+        switch error as? NotesController.ControllerError {
+        case .executionFailed(let number, let message) where number != -1728:
+            return NotesController.ControllerError.executionFailed(number: number, message: advised(message))
+        case .unexpectedResult(let detail): return NotesController.ControllerError.unexpectedResult(advised(detail))
+        // There is no such note, or the script has an error of its own and says that nothing was done.
+        case .executionFailed, .notCompiled, nil: return error
         }
     }
 

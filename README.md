@@ -136,7 +136,7 @@ Useful for launchd jobs, shell scripts, CI pipelines, and agents that prefer sub
 | `get_note` | Fetch a single note with full body (text + HTML) and metadata |
 | `create_note` | Create a note (body_text XOR body_html), optional folder + account |
 | `update_note` | Update title and/or body by id; with a body alone the note keeps its title |
-| `delete_note` | Delete by id. Notes moves the note to Recently Deleted; a note that is already there is deleted permanently. When the note goes there by itself during the call, it stays there, and the answer has `deleted: false` with a `reason`. When Notes cannot be read or does not tell where the note is, nothing is deleted and the call is an error: try again later, or delete the note in Notes. |
+| `delete_note` | Delete by id. Notes moves the note to Recently Deleted; a note that is already there is deleted permanently. When the note goes there by itself during the call, it stays there, and the answer has `deleted: false` with a `reason`. When Notes cannot be read or does not tell where the note is, nothing is deleted and the call is an error: look in Notes where the note is, then try again later or delete it there. |
 | `move_note` | Move a note to a different folder |
 </details>
 
