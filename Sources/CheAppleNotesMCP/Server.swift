@@ -738,7 +738,8 @@ final class CheAppleNotesMCPServer {
         let id = try requireNoteID(args)
         let before: NoteSnapshot
         do { before = try applescript.snapshot(of: id) } catch { throw Self.notDeleted(error) }
-        guard let isGone = before.isInRecentlyDeleted, isGone || before.folderID != nil else { throw Self.notDeleted(Self.folderNotTold) }
+        guard let isGone = before.isInRecentlyDeleted else { throw Self.notDeleted(Self.folderNotTold) }
+        guard isGone || before.folderID != nil else { throw Self.notDeleted(Self.folderIDNotTold) }
         var outcome = NotesController.DeleteOutcome.deleted
         try change(.deleted(id), old: .success(before)) {
             // Deleting a note that is in Recently Deleted is permanent. That is done only
@@ -764,6 +765,7 @@ final class CheAppleNotesMCPServer {
     }
 
     private static let folderNotTold = NotesController.ControllerError.unexpectedResult("Notes did not say which folder the note is in.")
+    private static let folderIDNotTold = NotesController.ControllerError.unexpectedResult("Notes did not give the id of the folder the note is in.")
 
     /// The error of a `delete_note` that could not find out where the note is and sent no delete.
     private static func notDeleted(_ error: Error) -> Error {
@@ -781,8 +783,8 @@ final class CheAppleNotesMCPServer {
 
     private func deleteOperation(id: String, before: Result<NoteSnapshot, Error>) -> UndoStack.Operation {
         undoable(.deleted(id), before) { before in
-            guard let folderID = before.folderID, let isGone = before.isInRecentlyDeleted else { throw Self.folderUnknown }
-            if isGone { throw Self.alreadyGone }
+            if before.isInRecentlyDeleted == true { throw Self.alreadyGone }
+            guard let folderID = before.folderID, before.isInRecentlyDeleted != nil else { throw Self.folderUnknown }
             return .delete(
                 id: id, title: before.title, bodyHTML: before.bodyHTML, folderID: folderID
             )

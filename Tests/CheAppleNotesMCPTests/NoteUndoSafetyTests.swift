@@ -327,8 +327,10 @@ private struct ConcurrentClient: @unchecked Sendable {
     // MARK: - Limits of undo
 
     // spectra-scenario: note-undo / Undo could restore less than the caller expects / note is already in Recently Deleted
-    @Test func `Deleting a note in Recently Deleted has no undo`() async throws {
+    @Test(arguments: [false, true])
+    func `Deleting a note in Recently Deleted has no undo`(hidesFolderID: Bool) async throws {
         notes.notes[TestStore.noteID]?.folderID = FakeNotes.trashID
+        notes.hidesFolderID = hidesFolderID
         let server = await makeServer()
 
         let deleted = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])

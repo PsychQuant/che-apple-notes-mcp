@@ -147,7 +147,7 @@ import Testing
 
     enum Place: CaseIterable { case readFails, otherAnswer, folderNotTold, levelNotTold, folderIDNotTold, noSuchNote, notCompiled }
 
-    /// The note is in Recently Deleted, so a delete that gets through loses it. Only without the id of the folder it is in another one.
+    /// The note is in Recently Deleted, so a delete that gets through loses it. In the case without the id of the folder it stays in `Inbox`.
     // spectra-scenario: note-undo / Look does not allow the delete / delete_note does not know where the note is
     @Test(arguments: Place.allCases, [true, false])
     func `delete_note deletes nothing when it cannot find out where the note is`(place: Place, keepsUndoHistory: Bool) async throws {
@@ -162,7 +162,7 @@ import Testing
         case .otherAnswer: (notes.readError, answer) = (.unexpectedResult("No list"), "No list. Nothing")
         case .folderNotTold: (notes.hidesFolder, answer) = (true, "did not say which folder")
         case .levelNotTold: (notes.hidesLevel, answer) = (true, "did not say which folder")
-        case .folderIDNotTold: (notes.hidesFolderID, answer) = (true, "did not say which folder")
+        case .folderIDNotTold: (notes.hidesFolderID, answer) = (true, "did not give the id of the folder")
         case .noSuchNote: (notes.readError, answer) = (FakeNotes.noSuchObject, "-1728")
         case .notCompiled: (notes.readError, answer) = (.notCompiled("No."), "nothing was done")
         }

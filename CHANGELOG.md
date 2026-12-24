@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Some calls that reported success before are refused now; "Changed" lists them. This version adds no tools.
+Some calls that reported success before are refused now, for example a `delete_note` when the server cannot find out where the note is, and calls with an argument of the wrong type; "Changed" lists them. This version adds no tools.
 
 ### Changed
 
