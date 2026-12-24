@@ -207,7 +207,7 @@ final class CheAppleNotesMCPServer {
             ),
             Tool(
                 name: "delete_note",
-                description: "Move a note to Recently Deleted. undo puts it back in the folder it was in. A note that is already in Recently Deleted is deleted permanently. A note that goes there by itself during the call stays there, and the answer has deleted: false.",
+                description: "Move a note to Recently Deleted. undo puts it back in the folder it was in. A note that is already in Recently Deleted is deleted permanently. A note that goes there by itself during the call stays there, and the answer has deleted: false. When the server cannot find out where the note is, nothing is deleted and the call is an error.",
                 inputSchema: .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -736,15 +736,18 @@ final class CheAppleNotesMCPServer {
 
     private func handleDeleteNote(_ args: [String: Value]) throws -> String {
         let id = try requireNoteID(args)
-        let before = readBeforeWrite(id)
+        let before: NoteSnapshot
+        do { before = try applescript.snapshot(of: id) } catch { throw Self.notDeleted(error) }
+        guard let isGone = before.isInRecentlyDeleted else { throw Self.notDeleted(Self.folderNotTold) }
+        guard isGone || before.folderID != nil else { throw Self.notDeleted(Self.folderIDNotTold) }
         var outcome = NotesController.DeleteOutcome.deleted
-        try change(.deleted(id), old: before) {
+        try change(.deleted(id), old: .success(before)) {
             // Deleting a note that is in Recently Deleted is permanent. That is done only
-            // when the note was read there, or when Notes did not tell where it is.
-            if (try? before.get())?.isInRecentlyDeleted == false {
-                outcome = try applescript.deleteNoteOutsideRecentlyDeleted(id: id)
-            } else {
+            // when the note was read there.
+            if isGone {
                 try applescript.deleteNote(id: id)
+            } else {
+                outcome = try applescript.deleteNoteOutsideRecentlyDeleted(id: id)
             }
         }
         switch outcome {
@@ -755,24 +758,33 @@ final class CheAppleNotesMCPServer {
                 "reason": "the note went to Recently Deleted just after it was read, so nothing was deleted. Another delete_note would delete it permanently.",
                 "undo_available": false, "undo_unavailable_reason": "delete_note changed nothing"
             ] as [String: Any])
-        case .folderNotTold:
-            throw NotesController.ControllerError.unexpectedResult(
-                "Notes did not say which folder the note is in. Nothing was deleted, because that could be permanent. Look in Notes where the note is: another delete_note could delete it permanently."
-            )
-        case .notAsked(.executionFailed(let number, let message)) where number != -1728:
-            throw NotesController.ControllerError.executionFailed(
-                number: number,
-                message: "\(message) Nothing was deleted. Look in Notes where the note is: another delete_note could delete it permanently."
-            )
-        case .notAsked(let error): throw error
+        case .folderNotTold: throw Self.notDeleted(Self.folderNotTold)
+        case .notAsked(let error): throw Self.notDeleted(error)
         }
-        return finishWrite(deleteOperation(id: id, before: before), result: ["id": id, "deleted": true])
+        return finishWrite(deleteOperation(id: id, before: .success(before)), result: ["id": id, "deleted": true])
+    }
+
+    private static let folderNotTold = NotesController.ControllerError.unexpectedResult("Notes did not say which folder the note is in.")
+    private static let folderIDNotTold = NotesController.ControllerError.unexpectedResult("Notes did not give the id of the folder the note is in.")
+
+    /// The error of a `delete_note` that could not find out where the note is and sent no delete.
+    private static func notDeleted(_ error: Error) -> Error {
+        func advised(_ text: String) -> String {
+            "\(text)\(text.hasSuffix(".") ? "" : ".") Nothing was deleted, because the note could be in Recently Deleted, where a delete is permanent. Look in Notes where it is, then try again later or delete it there: another delete_note could delete it permanently."
+        }
+        switch error as? NotesController.ControllerError {
+        case .executionFailed(let number, let message) where number != -1728:
+            return NotesController.ControllerError.executionFailed(number: number, message: advised(message))
+        case .unexpectedResult(let detail): return NotesController.ControllerError.unexpectedResult(advised(detail))
+        // There is no such note, or the script has an error of its own and says that nothing was done.
+        case .executionFailed, .notCompiled, nil: return error
+        }
     }
 
     private func deleteOperation(id: String, before: Result<NoteSnapshot, Error>) -> UndoStack.Operation {
         undoable(.deleted(id), before) { before in
-            guard let folderID = before.folderID, let isGone = before.isInRecentlyDeleted else { throw Self.folderUnknown }
-            if isGone { throw Self.alreadyGone }
+            if before.isInRecentlyDeleted == true { throw Self.alreadyGone }
+            guard let folderID = before.folderID, before.isInRecentlyDeleted != nil else { throw Self.folderUnknown }
             return .delete(
                 id: id, title: before.title, bodyHTML: before.bodyHTML, folderID: folderID
             )

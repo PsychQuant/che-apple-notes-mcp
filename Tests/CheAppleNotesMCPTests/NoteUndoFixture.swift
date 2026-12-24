@@ -110,6 +110,8 @@ class FakeNotes: NotesScripting {
     var folders = [TestStore.inboxID: "Inbox", TestStore.archiveID: "Archive", FakeNotes.trashID: "Recently Deleted", FakeNotes.nestedID: "Recently Deleted"]
     /// Notes answers, but does not tell the folder of a note.
     var hidesFolder = false
+    /// Notes tells the name of the folder, but not its id.
+    var hidesFolderID = false
     /// Notes tells the name of the folder, but not what the folder is in.
     var hidesLevel = false
 
@@ -234,7 +236,7 @@ class FakeNotes: NotesScripting {
         return .init(
             title: note.title, bodyHTML: note.body, creationDate: nil, modificationDate: nil,
             folderName: hidesFolder ? "" : folders[note.folderID] ?? "", accountName: "Home", shared: false,
-            folderID: hidesFolder ? "" : note.folderID, locked: note.locked,
+            folderID: hidesFolder || hidesFolderID ? "" : note.folderID, locked: note.locked,
             folderIsTopLevel: hidesFolder || hidesLevel ? nil : note.folderID != Self.nestedID
         )
     }

@@ -90,10 +90,8 @@ import Testing
     }
 
     // spectra-scenario: note-undo / Write ends in an error / delete that cannot be undone
-    @Test(arguments: [true, false])
-    func `The content of a note that is deleted for good comes with the error`(folderIsKnown: Bool) async throws {
-        if folderIsKnown { notes.notes[TestStore.noteID]?.folderID = FakeNotes.trashID }
-        notes.hidesFolder = !folderIsKnown
+    @Test func `The content of a note that is deleted for good comes with the error`() async throws {
+        notes.notes[TestStore.noteID]?.folderID = FakeNotes.trashID
         let server = await makeServer()
 
         notes.answersLate = true
@@ -191,7 +189,7 @@ import Testing
     }
 
     // spectra-scenario: note-undo / Write ends in an error / read before the write fails too
-    @Test(arguments: writes.prefix(4))
+    @Test(arguments: writes.prefix(4).filter { $0.0 != "delete_note" })
     func `A write is not passed over when the read before it failed too`(tool: String, arguments: [String: Value]) async throws {
         let server = await makeServer()
         let older = try #require(try await call(server, "create_note", ["title": "Older"])["id"] as? String)

@@ -136,7 +136,7 @@ Useful for launchd jobs, shell scripts, CI pipelines, and agents that prefer sub
 | `get_note` | Fetch a single note with full body (text + HTML) and metadata |
 | `create_note` | Create a note (body_text XOR body_html), optional folder + account |
 | `update_note` | Update title and/or body by id; with a body alone the note keeps its title |
-| `delete_note` | Delete by id. Notes moves the note to Recently Deleted; a note that is already there is deleted permanently. When the note goes there by itself during the call, it stays there, and the answer has `deleted: false` with a `reason`. |
+| `delete_note` | Delete by id. Notes moves the note to Recently Deleted; a note that is already there is deleted permanently. When the note goes there by itself during the call, it stays there, and the answer has `deleted: false` with a `reason`. When Notes cannot be read or does not tell where the note is, nothing is deleted and the call is an error: look in Notes where the note is, then try again later or delete it there. |
 | `move_note` | Move a note to a different folder |
 </details>
 
@@ -202,7 +202,7 @@ All read tools also emit a `shared: Bool` field on every folder/note (derived fr
 | `create_notes_batch` | One note for each `undo`, the last one first, also when the batch stopped at an error. When the entry at which it stopped may have been made all the same, the first `undo` changes nothing and says so. The history keeps the last 50 changes. |
 | `delete_notes_batch`, `move_notes_batch`, folder tools | Not covered. |
 
-`update_note`, `delete_note` and `move_note` return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note, when the deleted note was already in Recently Deleted, and always with `--cli`, where every call is a process of its own. When `undo` cannot restore the old state it returns `undone: false` and a `reason`. If a note that was updated or deleted is gone by then, `captured_title` and `captured_body_html` hold what it contained, when that could be read.
+`update_note`, `delete_note` and `move_note` return `undo_available`. It is `false`, with `undo_unavailable_reason`, when the old state could not be read, for example the body of a locked note, when the deleted note was already in Recently Deleted, and always with `--cli`, where every call is a process of its own. When the old state cannot be read at all, `update_note` and `move_note` still make their change, and `delete_note` deletes nothing. When `undo` cannot restore the old state it returns `undone: false` and a `reason`. If a note that was updated or deleted is gone by then, `captured_title` and `captured_body_html` hold what it contained, when that could be read.
 
 Notes can make a change and not confirm it: it answers with an error, too late, or without the id of a new note. The error of `create_note`, `update_note`, `delete_note`, `move_note` and `redo` then says that the change may have been made, and `captured_title` and `captured_body_html` hold what an updated or deleted note contained just before, also with `--cli`. A locked note has only the title. The next `undo` stops at such a change: it changes nothing, answers `undone: false` with the same content, and only another `undo` reverts the change before it. There is no such step when the error says that nothing was done: the note or the folder does not exist (`-1728`), macOS does not let this server ask Notes (`-1743`), Notes is not running (`-600`), or a script of this server does not compile.
 

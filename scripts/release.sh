@@ -77,14 +77,14 @@ check_program() {
     done
 }
 
-# The absolute paths where the program looks for libraries, without the ones of macOS. An error when
-# otool finds no program: it can print that and end with 0.
+# The absolute paths where the program looks for libraries, without the ones of macOS. otool can say
+# that it found no program and end with 0.
 rpaths() {
     otool -l "$1" | awk '
         /^Load command/ { found = 1 }
         / LC_RPATH$/ { rpath = 1 }
         rpath && $1 == "path" { rpath = 0; sub(/^ *path /, ""); sub(/ \(offset [0-9]+\)$/, ""); if (/^\// && !/^\/usr\/lib\//) print }
-        END { exit !found }' | sort -u
+        END { exit !found }' | sort -u || fail "the search paths of the program could not be read"
 }
 
 build() {

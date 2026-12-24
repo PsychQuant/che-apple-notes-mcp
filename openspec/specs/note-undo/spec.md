@@ -317,22 +317,22 @@ After `delete_note`, `undo` SHALL move the note from Recently Deleted back to th
 ---
 ### Requirement: Tools SHALL say when undo cannot restore
 
-The earlier state SHALL be read from Notes and not from the SQLite store, which can lag behind a write. `delete_note`, `update_note` and `move_note` SHALL include `undo_available` in their result. When the earlier state could not be captured, `undo_available` SHALL be `false` with the reason in `undo_unavailable_reason`, and the write SHALL still be carried out. `redo` SHALL NOT do the write in that case, as the requirement on what `undo` restores says. `undo` of such an operation SHALL answer `undone: false` with the reason, change nothing in Notes, and remove the operation from the undo history so that the next `undo` reaches the one before it. When the folder of a deleted note was captured and its content was not, as for a locked note, the result of `delete_note`, and of its `redo`, SHALL say so in `undo_limit`. Deleting a note that is already in Recently Deleted is permanent, so its result SHALL have `undo_available: false`. A note loses its attachments when its body is replaced, and the body that Notes gives does not contain them. `undo_limit` SHALL say so whether or not the note has any: in the results of an `update_note` with undo available and of a `redo` that replace the body, and in the answer of an `undo` that writes a body or makes the note again. With `--cli` every call is a process of its own, so `undo_available` SHALL be `false` there.
+The earlier state SHALL be read from Notes and not from the SQLite store, which can lag behind a write. `delete_note`, `update_note` and `move_note` SHALL include `undo_available` in their result. When the earlier state could not be captured, `undo_available` SHALL be `false` with the reason in `undo_unavailable_reason`, and `update_note` and `move_note` SHALL still carry out the write. `delete_note` SHALL delete nothing when the read failed or Notes did not tell where the note is, as the requirement on the look at the folder says, because a delete in Recently Deleted is permanent. `redo` SHALL NOT do the write when the earlier state could not be captured, as the requirement on what `undo` restores says. `undo` of such an operation SHALL answer `undone: false` with the reason, change nothing in Notes, and remove the operation from the undo history so that the next `undo` reaches the one before it. When the folder of a deleted note was captured and its content was not, as for a locked note, the result of `delete_note`, and of its `redo`, SHALL say so in `undo_limit`. Deleting a note that is already in Recently Deleted is permanent, so its result SHALL have `undo_available: false`. A note loses its attachments when its body is replaced, and the body that Notes gives does not contain them. `undo_limit` SHALL say so whether or not the note has any: in the results of an `update_note` with undo available and of a `redo` that replace the body, and in the answer of an `undo` that writes a body or makes the note again. With `--cli` every call is a process of its own, so `undo_available` SHALL be `false` there.
 
 #### Scenario: Earlier state is not captured
 
-- **WHEN** Notes cannot give the earlier state
+- **WHEN** Notes cannot give the earlier state of a note that is updated or moved
 - **THEN** the write tool and `undo` both say that undo is not available
 
 ##### Example: capture fails
 
 - **GIVEN** Notes answers the read before the write with an error
-- **WHEN** `delete_note`, `update_note` or `move_note` is called, then `undo`
+- **WHEN** `update_note` or `move_note` is called, then `undo`
 - **THEN** the write reaches Notes, its result has `undo_available: false` with a reason, `undo` answers `undone: false` with a reason, and `undo` sends nothing to Notes
 
 ##### Example: older operation stays reachable
 
-- **GIVEN** an `update_note` whose earlier state was captured, then a `delete_note` of another note whose state was not
+- **GIVEN** an `update_note` whose earlier state was captured, then a `move_note` of another note whose state was not
 - **WHEN** `undo` is called twice
 - **THEN** the first answer is `undone: false` and the second is `undone: true` for the update
 
@@ -360,9 +360,9 @@ The earlier state SHALL be read from Notes and not from the SQLite store, which 
 
 ##### Example: note is already in Recently Deleted
 
-- **GIVEN** note PK 3 is in Recently Deleted
+- **GIVEN** note PK 3 is in Recently Deleted, and a Notes that tells the id of the folder or does not
 - **WHEN** `delete_note` is called, then `undo`
-- **THEN** the result has `undo_available: false` with a reason, `undo` answers `undone: false`, and no note was made
+- **THEN** the result has `undo_available: false` with the reason that the delete is permanent, `undo` answers `undone: false`, and no note was made
 
 ##### Example: attachments
 
@@ -472,7 +472,7 @@ When Notes answers an undo with an error, the tool SHALL NOT answer `undone: tru
 
 ##### Example: moved note is not found under its old id
 
-- **GIVEN** a `move_note` or a `delete_note` of note PK 3, and a Notes that moves a note but answers a question for its id with error -1728
+- **GIVEN** a `move_note` or a `delete_note` of note PK 3, and a Notes that answers every question for the id of the note with error -1728 once that call was made
 - **WHEN** `undo` is called
 - **THEN** the answer is `undone: true` without `restored_as`, and the only note is in `Inbox` with its title and body
 
@@ -768,7 +768,7 @@ Notes can answer a write with an error, or not in time, after it made the change
 
 ##### Example: delete that cannot be undone
 
-- **GIVEN** the same note, in Recently Deleted or with a folder that Notes does not tell, and a Notes that answers as in the first example
+- **GIVEN** the same note, in Recently Deleted, and a Notes that answers as in the first example
 - **WHEN** `delete_note` and then `undo` are called
 - **THEN** the error and the answer of `undo` have the title and the body of the note
 
@@ -787,7 +787,7 @@ Notes can answer a write with an error, or not in time, after it made the change
 ##### Example: read before the write fails too
 
 - **GIVEN** the store and the note `Older` of the first example, and a Notes that answers every read with error -1712 and answers each write as in that example
-- **WHEN** each of its first four calls is made, and then, when Notes answers in time again, `undo` twice
+- **WHEN** each of its calls of `update_note` and `move_note` is made, and then, when Notes answers in time again, `undo` twice
 - **THEN** the call is an error that has -1712, says that the change may have been made and has no title and no body; the first `undo` changes nothing; the second moves `Older` to Recently Deleted
 
 ##### Example: nothing left to redo
@@ -837,9 +837,9 @@ Notes can answer a write with an error, or not in time, after it made the change
 
 `undo` of a `create_note`, `redo` of a `delete_note` and `delete_notes_batch` delete a note only when it is not in Recently Deleted. So does `delete_note` when Notes told, in the read before the delete, that the note is in another folder. The script that deletes the note SHALL itself ask Notes for the folder, and SHALL ask for the delete only when the folder is another one. A note that goes to Recently Deleted after an earlier read, by hand or by sync, is therefore left there. Notes still gets the question and the delete one after the other, so a short time between the two stays.
 
-A folder counts as Recently Deleted when it has exactly that name, compared code point by code point, and is directly in an account. When Notes does not tell the name of the folder, or tells that name but not what the folder is in, the folder is not known, and the note SHALL NOT be deleted. A failure before the delete SHALL NOT count as a change that may have been made; a failure of the delete itself is subject to the requirement on a write whose outcome is not known. When `redo` finds the note in Recently Deleted only in this script, or its folder is not known there, it SHALL answer `redone: false` as when it had found that before.
+A folder counts as Recently Deleted when it has exactly that name, compared code point by code point, and is directly in an account. When Notes does not tell the name of the folder, or tells the name `Recently Deleted` but not what that folder is in, the folder is not known, and the note SHALL NOT be deleted. A failure before the delete SHALL NOT count as a change that may have been made; a failure of the delete itself is subject to the requirement on a write whose outcome is not known. When `redo` finds the note in Recently Deleted only in this script, or its folder is not known there, it SHALL answer `redone: false` as when it had found that before.
 
-When `delete_note` finds the note in Recently Deleted only in this script, it SHALL answer `deleted: false` with a `reason` and with `undo_available: false`. When its folder is not known there, or the look fails, the call SHALL be an error that does not say that the note may have been deleted. In all three cases the answer or the error SHALL say that nothing was deleted and that another `delete_note` can delete the note permanently, and the error of a failed look SHALL keep the number that Notes gave. Only when Notes says that there is no such note (error -1728) is there no such warning. In all these cases the undo history SHALL stay as it is. When Notes told in the read that the note is in Recently Deleted, `delete_note` deletes it permanently. When Notes did not tell the folder in the read, or the read failed, it deletes the note without this look, and its answer has `undo_available: false`.
+When `delete_note` finds the note in Recently Deleted only in this script, it SHALL answer `deleted: false` with a `reason` and with `undo_available: false`. When its folder is not known there, or the look fails, the call SHALL be an error that does not say that the note may have been deleted. The same SHALL hold, and Notes SHALL get no script that deletes, when the read before it failed, when Notes did not tell in it where the note is, and when Notes told in it the name of another folder without its id, which `undo` needs. In all these cases the answer or the error SHALL say that nothing was deleted and that another `delete_note` can delete the note permanently. The error SHALL also say that the caller can look in Notes where the note is, and then try again later or delete it there, and it SHALL keep the number that Notes gave. Two errors have none of these texts: that there is no such note (error -1728), and that the script does not compile, which says that nothing was done. In all these cases the undo history SHALL stay as it is. When Notes told in the read that the note is in Recently Deleted, `delete_note` SHALL delete it permanently.
 
 #### Scenario: Note goes to Recently Deleted meanwhile
 
@@ -897,8 +897,26 @@ When `delete_note` finds the note in Recently Deleted only in this script, it SH
 
 #### Scenario: Look does not allow the delete
 
-- **WHEN** Notes does not tell the script that the note is in a folder other than Recently Deleted
+- **WHEN** Notes does not tell, in the read before the script or in the script, where the note is
 - **THEN** Notes gets no delete, and the answer does not say that the note was or may have been deleted
+
+##### Example: delete_note does not know where the note is
+
+- **GIVEN** a `create_note`, note PK 3 of the test store in Recently Deleted, and a Notes that answers the read of `delete_note` as the row says
+- **WHEN** `delete_note` is called with PK 3, with an undo history and with `--cli`
+- **THEN** the call fails with the error of the row, Notes gets no delete, the note is still where it was, and the undo depth is 1
+
+In the fifth row the note is in `Inbox`. In the first five rows the error also says that nothing was deleted, that the caller can look in Notes where the note is and then try again later or delete it there, and that another `delete_note` could delete the note permanently.
+
+| Notes answers | Error |
+| ------------- | ----- |
+| error -1712 | -1712 |
+| something other than a note | what it answered |
+| the note without its folder | the folder is not known |
+| the note in the folder `Recently Deleted`, without what the folder is in | the folder is not known |
+| the note and the name of another folder than `Recently Deleted`, without its id | the id of the folder is not known |
+| that there is no such note | -1728 |
+| that the script does not compile | nothing was done |
 
 ##### Example: failed look before the delete of delete_note
 

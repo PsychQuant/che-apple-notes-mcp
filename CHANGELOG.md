@@ -7,14 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- `make release-signed` makes the files of a release: it builds the program for arm64 and x86_64, signs it with a Developer ID and the hardened runtime, sends it to Apple for notarization, and packs it. The steps of 0.3.0 to 0.5.0 were done by hand. What the tools do does not change. (#8)
-- `Package.resolved` is in the repository, and `make release-signed` builds with the versions in it and no others. A build in a clean copy took the newest versions that `Package.swift` allows. No version changes with this. (#103)
-- `make` no longer runs a build when it reads the Makefile, only for a target that needs to know the flags for it. `make clean` does not build first. (#8)
+Some calls that reported success before are refused now, for example a `delete_note` when the server cannot find out where the note is, and calls with an argument of the wrong type; "Changed" lists them. This version adds no tools.
 
 ### Changed
 
+- `delete_note` deletes nothing when it cannot find out where the note is, because the read failed or Notes did not tell the folder. The call is an error that says so and what to do: look in Notes where the note is, then try again later or delete it there. It deleted the note all the same before, and that was permanent when the note was in Recently Deleted, for example after a first `delete_note` whose answer came too late. A note that Notes says is in Recently Deleted is still deleted permanently. `redo` and `delete_notes_batch` were like this already. (#98)
 - An argument that has to be a number, a switch or a list and has another type is an error that names the argument, and nothing is done. `limit`, `pinned`, `locked`, `shared`, `include_body` and `keywords` counted as not given then, so `list_notes` with `"limit": "1"` answered with every note. `notes` and `ids` were refused before; only the text of the error is new. This holds over MCP and with `--cli`, where for example `--limit abc` and `--pinned 1` are refused now. A client that sends a number as text has to send it as a number. (#72, #49)
 - With `--cli`, input that the tool cannot use is an error, and nothing is done. A word that belongs to no option was skipped: `create_note --title My note` made a note with the title `My`. So was a name that the tool does not have, for example `--limt 5`, as an option and in the JSON on the standard input, and options without the name of a tool next to such JSON. The same holds for a word in front of `--cli`, an option that is given twice, a field that an entry of `notes` does not have, and a field next to `tool` and `arguments` in the JSON. (#49)
 - `match_mode`, `sort` and `range` with a value that is not one of their choices are errors that name the choices, over MCP and with `--cli`. `match_mode` `ALL` searched as `any`, and `sort` `ascending` sorted as `desc`. Only the text of the error is new for `range`. (#49)
@@ -25,9 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Without Full Disk Access, `list_notes` refuses `folder_id`, `pinned`, `locked`, `sort`, the four date filters and `include_body` `true` with an error that names the argument, as it did for `shared`. It left them out and answered with the first notes of the folder. (#11)
 - Without Full Disk Access, the notes of `list_notes` have `created_at` and `modified_at`, as with it, and no longer `creation_date` and `modification_date`. In `list_notes` and `get_note` these are dates such as `2030-01-01T00:00:00Z` now, which the date filters take; they were texts in the language of the system. Each folder and note that Notes gives has `missing_fields`, with the names of the fields that only the store can fill. (#11, #77)
 
+### Added
+
+- `make release-signed` makes the files of a release: it builds the program for arm64 and x86_64, signs it with a Developer ID and the hardened runtime, sends it to Apple for notarization, and packs it. A step that cannot do its work stops and says why. The steps of 0.3.0 to 0.5.0 were done by hand. What the tools do does not change. (#8, #104, #106)
+- `Package.resolved` is in the repository, and `make release-signed` builds with the versions in it and no others. A build in a clean copy took the newest versions that `Package.swift` allows. No version changes with this. (#103)
+- `make` no longer runs a build when it reads the Makefile, only for a target that needs to know the flags for it. `make clean` does not build first. (#8)
+
 ### Fixed
 
-- `list_folders`, `list_notes`, `list_notes_quick` and `search_notes` name the accounts whose folders and notes they do not have, for example IMAP and Exchange accounts, which Notes keeps outside the store that this server reads. Nothing said so before. The names are a second text after the list, and on the standard error with `--cli`; the list is as it was. The error of `list_notes` for an unknown folder names them too. (#37)
+- `list_folders`, `list_notes`, `list_notes_quick` and `search_notes` name the accounts whose folders and notes they do not have, for example IMAP and Exchange accounts, which Notes keeps outside the store that this server reads. Nothing said so before. The names are a second text after the list, and on the standard error with `--cli`; the list is as it was. With Full Disk Access the server reads them from the second database of Notes, which it opens for reading only. The error of `list_notes` for an unknown folder names them too. (#37)
 - That second text is also there when `search_notes` or `list_notes_quick` is called with `account` or `folder_id`, or `list_folders` with `folder_id`. The tools do not have these arguments, so the list was not limited by them, but the text was left out. (#94)
 - The description of `undo` and the README say that Notes did not confirm a change, as the answers do. The README names the three ways in which that happens: an error, an answer that comes too late, and a new note without its id. (#96, #100)
 - Without Full Disk Access, a note or folder with a tab in its name is in the lists. It was left out. A row that cannot be read is an error now. (#44)

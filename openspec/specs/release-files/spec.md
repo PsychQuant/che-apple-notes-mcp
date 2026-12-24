@@ -8,7 +8,7 @@ How the files of a release are made, from the commit to the notarized program an
 
 ### Requirement: A build SHALL give one program for both architectures
 
-`scripts/release.sh build` SHALL build the commit that is checked out, in a clean copy, for arm64 and for x86_64, and SHALL join the two programs in `dist/CheAppleNotesMCP`. It SHALL refuse to build when the version in `Version.swift`, `Info.plist` and `mcpb/manifest.json` is not the same. The program SHALL have no debug symbols, no absolute path among its search paths for libraries except the ones below `/usr/lib/`, and no path of the Mac that built it; when the compiler or a tool that looks for these paths fails, or finds no program, the build SHALL end in an error and leave the files in `dist/` as they are. Both parts SHALL start and give the version. The build SHALL NOT use the flags with which the Makefile gets around a version of the MCP SDK that Swift 6 refuses, as the builds of 0.4.0 and 0.5.0 did not; with such a version it ends in an error. A new build SHALL remove the files that an older one left in `dist/`, because they belong to another program.
+`scripts/release.sh build` SHALL build the commit that is checked out, in a clean copy, for arm64 and for x86_64, and SHALL join the two programs in `dist/CheAppleNotesMCP`. It SHALL refuse to build when the version in `Version.swift`, `Info.plist` and `mcpb/manifest.json` is not the same. The program SHALL have no debug symbols, no absolute path among its search paths for libraries except the ones below `/usr/lib/`, and no path of the Mac that built it; when the compiler or a tool that looks for these paths fails, or finds no program, the build SHALL end in an error and leave the files in `dist/` as they are. When the search paths cannot be read, the error SHALL say so. Both parts SHALL start and give the version. The build SHALL NOT use the flags with which the Makefile gets around a version of the MCP SDK that Swift 6 refuses, as the builds of 0.4.0 and 0.5.0 did not; with such a version it ends in an error. A new build SHALL remove the files that an older one left in `dist/`, because they belong to another program.
 
 The script SHALL NOT change the version, make a tag, or publish anything.
 
@@ -39,7 +39,7 @@ The script SHALL NOT change the version, make a tag, or publish anything.
 
 - **GIVEN** `otool` ends in an error, or says that the file is not a program and ends with 0, or lists the path of the toolchain also after it was removed
 - **WHEN** the step `build` runs
-- **THEN** it ends in an error, which names the path in the last case, and the files in `dist/` are the same as before
+- **THEN** it ends in an error, which says that the search paths of the program could not be read or, in the last case, names the path, and the files in `dist/` are the same as before
 
 ---
 ### Requirement: The program SHALL be signed with what macOS needs to ask for Notes

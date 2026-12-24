@@ -145,6 +145,42 @@ import Testing
         #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 0)
     }
 
+    enum Place: CaseIterable { case readFails, otherAnswer, folderNotTold, levelNotTold, folderIDNotTold, noSuchNote, notCompiled }
+
+    /// The note is in Recently Deleted, so a delete that gets through loses it. In the case without the id of the folder it stays in `Inbox`.
+    // spectra-scenario: note-undo / Look does not allow the delete / delete_note does not know where the note is
+    @Test(arguments: Place.allCases, [true, false])
+    func `delete_note deletes nothing when it cannot find out where the note is`(place: Place, keepsUndoHistory: Bool) async throws {
+        let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes, keepsUndoHistory: keepsUndoHistory)
+        _ = try await call(server, "create_note", ["title": "Older"])
+        if place != .folderIDNotTold { notes.notes[TestStore.noteID]?.folderID = FakeNotes.trashID }
+        let (stored, writes) = (notes.notes, notes.writes)
+
+        let answer: String
+        switch place {
+        case .readFails: (notes.readError, answer) = (FakeNotes.timedOut, "-1712")
+        case .otherAnswer: (notes.readError, answer) = (.unexpectedResult("No list"), "No list. Nothing")
+        case .folderNotTold: (notes.hidesFolder, answer) = (true, "did not say which folder")
+        case .levelNotTold: (notes.hidesLevel, answer) = (true, "did not say which folder")
+        case .folderIDNotTold: (notes.hidesFolderID, answer) = (true, "did not give the id of the folder")
+        case .noSuchNote: (notes.readError, answer) = (FakeNotes.noSuchObject, "-1728")
+        case .notCompiled: (notes.readError, answer) = (.notCompiled("No."), "nothing was done")
+        }
+        let thrown = await #expect(throws: (any Error).self) {
+            _ = try await call(server, "delete_note", ["id": .string(TestStore.noteID)])
+        }
+        let text = try #require(thrown).localizedDescription
+        #expect(text.contains(answer))
+        for part in ["Nothing was deleted", "Look in Notes where it is, then try again later or delete it there", "another delete_note could delete it permanently"] {
+            #expect(text.contains(part) == ![.noSuchNote, .notCompiled].contains(place))
+        }
+        #expect(!text.contains("all the same"))
+        #expect(notes.notes == stored)
+        #expect(notes.writes == writes)
+        #expect(notes.deletesWithLook == 0, "the read is enough, so Notes gets no script that deletes")
+        #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 1)
+    }
+
     // spectra-scenario: note-undo / Look does not allow the delete / folder that is not told to a batch
     @Test func `A batch does not say that a note may be deleted when its folder is not told`() async throws {
         let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
