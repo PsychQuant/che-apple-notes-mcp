@@ -46,12 +46,15 @@ import Testing
         "arch": #"echo "CheAppleNotesMCP $(sed -n 's/.*current = "\(.*\)".*/\1/p' Sources/CheAppleNotesMCP/Version.swift)""#,
         "codesign": """
             case "$*" in
-                *--check-notarization*) exit "$REFUSED_BY_CODESIGN" ;;
+                *--check-notarization*) [ "$(date +%s)" -ge "$KNOWN_AFTER" ] || exit "$REFUSED_BY_CODESIGN" ;;
                 *--entitlements*) cat Sources/CheAppleNotesMCP/Entitlements.plist ;;
                 *-dvv*) printf '%s\\n' "$SIGNATURE" >&2 ;;
             esac
             """,
-        "spctl": #"echo "source=$SOURCE" >&2"#,
+        "spctl": #"[ "$(date +%s)" -lt "$KNOWN_AFTER" ] || SOURCE="Notarized Developer ID"; echo "source=$SOURCE" >&2"#,
+        // A clock that starts at 0 and goes on only when the script sleeps, so that no test waits.
+        "date": #"[ "$*" = +%s ] || exit 1; cat "$(dirname "$0")/clock" 2>/dev/null || echo 0"#,
+        "sleep": #"now=$(date +%s); echo $((now + $1)) > "$(dirname "$0")/clock""#,
         "xcrun": #"echo "  status: $STATUS"; [ "$STATUS" = Accepted ]"#,
         "git": """
             case "$1" in
@@ -73,18 +76,19 @@ import Testing
     private static let signature = "Identifier=com.checheng.CheAppleNotesMCP\nflags=0x10000(runtime)\nAuthority=Developer ID Application: Somebody"
     private static let oldFiles = ["CheAppleNotesMCP": "old", "CheAppleNotesMCP.sha256": "old", "che-apple-notes-mcp.mcpb": "old"]
 
-    /// Runs a step with a program in `dist` and the stand-ins, and gives the files that are there after it.
+    /// Runs a step with a program in `dist` and the stand-ins, and gives the files that are there after it, and how many seconds it slept.
+    /// `codesign` and `spctl` are the answers about the notarization until the clock is at `knownAfter`; from then on both say yes.
     private func runWithProgram(
         _ step: String, status: String = "Accepted", codesign: Int = 0, spctl: String = "Notarized Developer ID", entitlements: String? = nil,
-        changes: String = "", head: String = "built", signature: String = signature, otool: String = "", swift: String = ""
-    ) throws -> (status: Int32, error: String, files: [String: String], package: [String]) {
+        knownAfter: Int = .max, changes: String = "", head: String = "built", signature: String = signature, otool: String = "", swift: String = ""
+    ) throws -> (status: Int32, error: String, files: [String: String], package: [String], waited: Int) {
         let tools = try makeTools(Self.tools)
         var files: [String: String] = [:]
         var package: [String] = []
         let result = try run([step], environment: [
             "PATH": "\(tools.url.path):\(Self.path)", "NOTARY_PROFILE": "none", "DEVELOPER_ID": "Somebody",
             "CHANGES": changes, "HEAD": head, "STATUS": status, "REFUSED_BY_CODESIGN": "\(codesign)", "SOURCE": spctl,
-            "SIGNATURE": signature, "OTOOL": otool, "SWIFT_ERROR": swift,
+            "KNOWN_AFTER": "\(knownAfter)", "SIGNATURE": signature, "OTOOL": otool, "SWIFT_ERROR": swift,
         ]) { root in
             if let entitlements {
                 try Data("<plist version=\"1.0\"><dict>\(entitlements)</dict></plist>".utf8)
@@ -103,7 +107,9 @@ import Testing
             }
             package = try namesInPackage(dist.appendingPathComponent("che-apple-notes-mcp.mcpb"))
         }
-        return (result.status, result.error, files, package)
+        let clock = try? String(contentsOf: tools.url.appendingPathComponent("clock"), encoding: .utf8)
+        let waited = try clock.map { try #require(Int($0.trimmingCharacters(in: .whitespacesAndNewlines))) } ?? 0
+        return (result.status, result.error, files, package, waited)
     }
 
     private func namesInPackage(_ url: URL) throws -> [String] {
@@ -289,14 +295,39 @@ import Testing
     }
 
     // spectra-scenario: release-files / Program is not notarized / answer of Apple
-    @Test func `Only the answer Accepted counts, and only when the program is notarized`() throws {
-        #expect(try runWithProgram("notarize").status == 0)
-        let invalid = try runWithProgram("notarize", status: "Invalid")
+    @Test func `Only the answer Accepted counts, and no other one is waited for`() throws {
+        let accepted = try runWithProgram("notarize")
+        #expect(accepted.status == 0, "\(accepted.error)")
+        #expect(accepted.waited == 0)
+        let invalid = try runWithProgram("notarize", status: "Invalid", codesign: 3)
         #expect(invalid.status == 1)
         #expect(invalid.error.contains("Apple did not accept the file"))
         #expect(invalid.error.contains("xcrun notarytool log"))
-        #expect(try runWithProgram("notarize", codesign: 3).status == 1)
-        #expect(try runWithProgram("notarize", spctl: "Unnotarized Developer ID").status == 1)
+        #expect(invalid.waited == 0)
+    }
+
+    private static let notKnown = [
+        (codesign: 3, spctl: "Notarized Developer ID", reason: "Apple has not notarized dist/CheAppleNotesMCP"),
+        (codesign: 0, spctl: "Unnotarized Developer ID", reason: "macOS does not accept dist/CheAppleNotesMCP as notarized"),
+    ]
+
+    // spectra-scenario: release-files / Program is not notarized / Mac that knows it later
+    @Test(arguments: notKnown)
+    func `A Mac that knows the answer of Apple some minutes later is asked again`(answer: (codesign: Int, spctl: String, reason: String)) throws {
+        let result = try runWithProgram("notarize", codesign: answer.codesign, spctl: answer.spctl, knownAfter: 220)
+        #expect(result.status == 0, "\(result.error)")
+        #expect(result.waited == 240)
+    }
+
+    // spectra-scenario: release-files / Program is not notarized / Mac that does not know it in time
+    @Test(arguments: notKnown)
+    func `A Mac that does not know the answer of Apple in time is an error that says what to do`(answer: (codesign: Int, spctl: String, reason: String)) throws {
+        let result = try runWithProgram("notarize", codesign: answer.codesign, spctl: answer.spctl)
+        #expect(result.status == 1)
+        #expect(result.waited == 900)
+        #expect(result.error.hasPrefix("Error: Apple accepted the file, but this Mac does not find it notarized after 15 minutes:\n\(answer.reason)\n"))
+        #expect(result.error.contains("run scripts/release.sh pack later"))
+        #expect(result.files == Self.oldFiles)
     }
 
     // spectra-scenario: release-files / Program is not notarized / nothing is packed
@@ -306,6 +337,7 @@ import Testing
         #expect(result.status == 1)
         #expect(result.error.contains("notarized"))
         #expect(result.files == ["CheAppleNotesMCP": "old"])
+        #expect(result.waited == 0)
     }
 
     // spectra-scenario: release-files / Program is not notarized / program that is notarized

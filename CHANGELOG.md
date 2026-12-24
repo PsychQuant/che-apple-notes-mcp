@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `make release-signed` no longer stops after Apple accepted the program because the Mac does not know it yet. The step `notarize` asks again every 30 seconds, for up to 15 minutes. When the time is over, the error says that Apple accepted the program and which step to run later. What the tools do does not change. (#109)
+
 ## [0.6.0] - 2026-12-24
 
 Some calls that reported success before are refused now, for example a `delete_note` when the server cannot find out where the note is, and calls with an argument of the wrong type; "Changed" lists them. This version adds no tools.
