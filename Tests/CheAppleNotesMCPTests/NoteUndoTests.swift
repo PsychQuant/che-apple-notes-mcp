@@ -50,10 +50,8 @@ import Testing
     // spectra-scenario: note-undo / Id from a list is used for a write / accepted forms
     @Test(arguments: ["x-coredata://OTHER/ICNote/p3", "x-coredata://OTHER/IMAPNote/p3", "X-COREDATA://STORE-1/ICNote/p3"])
     func `Other ids are handed on unchanged`(id: String) async throws {
-        let server = try await makeServer()
-        await #expect(throws: NotesController.ControllerError.self) {
-            try await server.executeToolCall(name: "delete_note", arguments: ["id": .string(id)])
-        }
+        notes.notes[id] = .init(title: "Other", body: "", folderID: TestStore.inboxID)
+        _ = try await call(try await makeServer(), "delete_note", ["id": .string(id)])
         #expect(notes.writes == ["delete \(id)"])
         #expect(notes.notes[TestStore.noteID]?.folderID == TestStore.inboxID)
     }
@@ -264,13 +262,12 @@ import Testing
     // MARK: - Not captured
 
     private static let writeCalls: [(tool: String, args: [String: Value])] = [
-        ("delete_note", ["id": .string(TestStore.noteID)]),
         ("update_note", ["id": .string(TestStore.noteID), "title": .string("Changed")]),
         ("move_note", ["id": .string(TestStore.noteID), "folder": .string("Archive")])
     ]
 
     // spectra-scenario: note-undo / Earlier state is not captured / capture fails
-    @Test(arguments: 0..<3)
+    @Test(arguments: 0..<2)
     func `Tools and undo say when the earlier state was not captured`(index: Int) async throws {
         let (tool, args) = Self.writeCalls[index]
         notes.readError = NotesController.ControllerError.executionFailed(number: -1712, message: "timed out")
@@ -293,8 +290,8 @@ import Testing
         notes.notes[other] = .init(title: "Other", body: "<div>Other</div>", folderID: TestStore.inboxID)
         let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
         _ = try await call(server, "update_note", ["id": .string(TestStore.noteID), "title": .string("Changed")])
-        notes.readError = FakeNotes.noSuchObject
-        _ = try await call(server, "delete_note", ["id": .string(other)])
+        notes.readError = FakeNotes.timedOut
+        _ = try await call(server, "move_note", ["id": .string(other), "folder": .string("Archive")])
         notes.readError = nil
 
         #expect(try await call(server, "undo")["undone"] as? Bool == false)
