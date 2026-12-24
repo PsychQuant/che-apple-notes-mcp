@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// `scripts/release.sh`, as far as it goes without a signing identity, a build or a network.
+/// `scripts/release.sh`, as far as it goes without a signing identity, a compiler or a network.
 @Suite struct ReleaseScriptTests {
     private static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -23,19 +23,40 @@ import Testing
 
     /// Stand-ins for the tools that look at the program or send it to Apple.
     private static let tools = [
-        "lipo": "echo x86_64 arm64",
+        "lipo": "if [ $1 = -create ]; then cp \"$2\" \"$5\"; else echo x86_64 arm64; fi",
+        "strip": "", "strings": "",
+        // Builds a program when it may use the resolved versions only and they fit.
+        "swift": """
+            [ "$*" = "build -c release --force-resolved-versions --arch $6 --scratch-path $8" ] || exit 1
+            [ -z "$SWIFT_ERROR" ] || { echo "$SWIFT_ERROR"; [ "$SWIFT_ERROR" = "linked, then failed" ] || exit 1; }
+            mkdir -p "$8/out" && echo new > "$8/out/CheAppleNotesMCP" && chmod +x "$8/out/CheAppleNotesMCP"
+            [ -z "$SWIFT_ERROR" ]
+            """,
+        // One search path of macOS, one inside the program, and one of the toolchain until it is removed.
+        "otool": """
+            case "$OTOOL" in
+                fails) exit 1 ;;
+                "no program") echo "$2: is not an object file"; exit 0 ;;
+            esac
+            printf 'Load command 1\n          cmd LC_RPATH\n         path /usr/lib/swift (offset 12)\n'
+            printf 'Load command 2\n          cmd LC_RPATH\n         path @loader_path (offset 12)\n'
+            [ -f "$2.removed" ] || printf 'Load command 3\n          cmd LC_RPATH\n         path /a toolchain/lib (offset 12)\n'
+            """,
+        "install_name_tool": "[ \"$*\" = \"-delete_rpath /a toolchain/lib $3\" ] || exit 1; [ \"$OTOOL\" = stays ] || touch \"$3.removed\"",
         "arch": #"echo "CheAppleNotesMCP $(sed -n 's/.*current = "\(.*\)".*/\1/p' Sources/CheAppleNotesMCP/Version.swift)""#,
         "codesign": """
             case "$*" in
                 *--check-notarization*) exit "$REFUSED_BY_CODESIGN" ;;
                 *--entitlements*) cat Sources/CheAppleNotesMCP/Entitlements.plist ;;
-                *-dvv*) printf 'Identifier=com.checheng.CheAppleNotesMCP\\nflags=0x10000(runtime)\\nAuthority=Developer ID Application: Somebody\\n' >&2 ;;
+                *-dvv*) printf '%s\\n' "$SIGNATURE" >&2 ;;
             esac
             """,
         "spctl": #"echo "source=$SOURCE" >&2"#,
         "xcrun": #"echo "  status: $STATUS"; [ "$STATUS" = Accepted ]"#,
         "git": """
             case "$1" in
+                clone) mkdir "${@: -1}" ;;
+                -C) echo "$HEAD" ;;
                 status) printf "$CHANGES" ;;
                 rev-parse) echo "$HEAD" ;;
             esac
@@ -49,12 +70,13 @@ import Testing
             """,
     ]
 
+    private static let signature = "Identifier=com.checheng.CheAppleNotesMCP\nflags=0x10000(runtime)\nAuthority=Developer ID Application: Somebody"
     private static let oldFiles = ["CheAppleNotesMCP": "old", "CheAppleNotesMCP.sha256": "old", "che-apple-notes-mcp.mcpb": "old"]
 
     /// Runs a step with a program in `dist` and the stand-ins, and gives the files that are there after it.
     private func runWithProgram(
         _ step: String, status: String = "Accepted", codesign: Int = 0, spctl: String = "Notarized Developer ID", entitlements: String? = nil,
-        changes: String = "", head: String = "built"
+        changes: String = "", head: String = "built", signature: String = signature, otool: String = "", swift: String = ""
     ) throws -> (status: Int32, error: String, files: [String: String], package: [String]) {
         let tools = try makeTools(Self.tools)
         var files: [String: String] = [:]
@@ -62,6 +84,7 @@ import Testing
         let result = try run([step], environment: [
             "PATH": "\(tools.url.path):\(Self.path)", "NOTARY_PROFILE": "none", "DEVELOPER_ID": "Somebody",
             "CHANGES": changes, "HEAD": head, "STATUS": status, "REFUSED_BY_CODESIGN": "\(codesign)", "SOURCE": spctl,
+            "SIGNATURE": signature, "OTOOL": otool, "SWIFT_ERROR": swift,
         ]) { root in
             if let entitlements {
                 try Data("<plist version=\"1.0\"><dict>\(entitlements)</dict></plist>".utf8)
@@ -143,6 +166,18 @@ import Testing
         #expect(result.error.contains("does not have the entitlement com.apple.security.automation.apple-events and no other one"))
     }
 
+    // spectra-scenario: release-files / Program is signed / other signature
+    @Test(arguments: [
+        (signature.replacingOccurrences(of: "com.checheng.CheAppleNotesMCP", with: "CheAppleNotesMCP-arm64"), "is not signed as com.checheng.CheAppleNotesMCP"),
+        (signature.replacingOccurrences(of: "0x10000(runtime)", with: "0x0(none)"), "does not have the hardened runtime"),
+        (signature.replacingOccurrences(of: "Developer ID Application", with: "Apple Development"), "is not signed with a Developer ID"),
+    ], ["sign", "notarize", "pack"])
+    func `A program with another signature is refused`(signature: (text: String, reason: String), step: String) throws {
+        let result = try runWithProgram(step, signature: signature.text)
+        #expect(result.status == 1)
+        #expect(result.error.contains("Error: dist/CheAppleNotesMCP \(signature.reason)"))
+    }
+
     // spectra-scenario: release-files / Something is missing / make release-signed without a build
     @Test func `make release-signed without its variables does not build first`() throws {
         let result = try runMake(["release-signed"])
@@ -166,10 +201,58 @@ import Testing
         return (result.error, builds)
     }
 
+    // spectra-scenario: release-files / Program is built / new build
+    @Test func `A build replaces the files of an older one`() throws {
+        let result = try runWithProgram("build")
+        #expect(result.status == 0, "\(result.error)")
+        #expect(result.files == ["CheAppleNotesMCP": "new\n"])
+    }
+
+    // spectra-scenario: release-files / Program is built / search paths that cannot be read or stay
+    @Test(arguments: [("fails", nil), ("no program", nil), ("stays", "the program still looks for libraries in:\n/a toolchain/lib")] as [(String, String?)])
+    func `A build whose search paths are not known to be right is refused`(otool: String, reason: String?) throws {
+        let result = try runWithProgram("build", otool: otool)
+        #expect(result.status == 1)
+        #expect(result.files == Self.oldFiles)
+        if let reason { #expect(result.error == "Error: \(reason)\n") }
+    }
+
+    // spectra-scenario: release-files / Package versions are read / versions that do not fit
+    @Test(arguments: [
+        ("error: an out-of-date resolved file was detected at x", "Package.resolved is missing or does not fit Package.swift"),
+        ("error: a resolved file is required when automatic dependency resolution is disabled", "Package.resolved is missing or does not fit Package.swift"),
+        ("error: something else", "the build for arm64 ended in an error"), ("linked, then failed", "the build for arm64 ended in an error"),
+    ])
+    func `A build that ends in an error says why`(message: String, reason: String) throws {
+        let result = try runWithProgram("build", swift: message)
+        #expect(result.status == 1)
+        #expect(result.error.hasPrefix("\(message)\nError: \(reason)"))
+        #expect(result.files == Self.oldFiles)
+    }
+
+    // spectra-scenario: release-files / Package versions are read / file in the repository
+    @Test func `Git does not ignore the file with the package versions`() throws {
+        let ignored = try String(contentsOf: Self.root.appendingPathComponent(".gitignore"), encoding: .utf8)
+        #expect(!ignored.contains("Package.resolved"))
+        #expect(FileManager.default.fileExists(atPath: Self.root.appendingPathComponent("Package.resolved").path))
+    }
+
+    // spectra-scenario: release-files / Files change after the build / setting that hides new files
+    @Test func `A setting of git does not hide new files`() throws {
+        let setting = ["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "status.showUntrackedFiles", "GIT_CONFIG_VALUE_0": "no"]
+        let result = try run(["build"], environment: setting) { root in
+            let git = try Process.run(URL(fileURLWithPath: "/usr/bin/git"), arguments: ["init", "-q", root.path])
+            git.waitUntilExit()
+        }
+        #expect(result.status == 1)
+        #expect(result.error.hasPrefix("Error: there are changes that are not committed, and the release is made from the commit:\n?? "))
+        #expect(!result.dist)
+    }
+
     // spectra-scenario: release-files / Program is built / changes that are not committed
     @Test(arguments: [" M Package.swift", "?? Sources/CheAppleNotesMCP/New.swift"])
     func `A build with changes that are not committed is refused`(change: String) throws {
-        let tools = try makeTools(["git": "[ \"$*\" = 'status --porcelain' ] && echo '\(change)'"])
+        let tools = try makeTools(["git": "[ \"$*\" = 'status --porcelain --untracked-files=normal' ] && echo '\(change)'"])
         let result = try run(["build"], environment: ["PATH": "\(tools.url.path):\(Self.path)"])
         #expect(result.status == 1)
         #expect(result.error == "Error: there are changes that are not committed, and the release is made from the commit:\n\(change)\n")

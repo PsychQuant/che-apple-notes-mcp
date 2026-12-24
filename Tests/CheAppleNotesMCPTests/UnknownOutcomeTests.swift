@@ -148,6 +148,7 @@ import Testing
         #expect(try await call(server, "undo_history")["undo_depth"] as? Int == 1)
     }
 
+    // Without the two writes that make notes: `redo` of a create is refused before Notes is asked.
     // spectra-scenario: note-undo / Redo meets an error / redo that Notes did not get
     @Test(arguments: writes.prefix(4), [
         .executionFailed(number: -1728, message: "No."), .executionFailed(number: -1743, message: "No."),

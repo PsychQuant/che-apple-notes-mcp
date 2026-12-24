@@ -8,7 +8,7 @@ How the files of a release are made, from the commit to the notarized program an
 
 ### Requirement: A build SHALL give one program for both architectures
 
-`scripts/release.sh build` SHALL build the commit that is checked out, in a clean copy, for arm64 and for x86_64, and SHALL join the two programs in `dist/CheAppleNotesMCP`. It SHALL refuse to build when the version in `Version.swift`, `Info.plist` and `mcpb/manifest.json` is not the same. The program SHALL have no debug symbols, no path of the toolchain among its search paths for libraries, and no path of the Mac that built it; when a tool that looks for them fails, the build SHALL end in an error. Both parts SHALL start and give the version. The build SHALL NOT use the flags with which the Makefile gets around a version of the MCP SDK that Swift 6 refuses, as the builds of 0.4.0 and 0.5.0 did not; with such a version it ends in an error. A new build SHALL remove the files that an older one left in `dist/`, because they belong to another program.
+`scripts/release.sh build` SHALL build the commit that is checked out, in a clean copy, for arm64 and for x86_64, and SHALL join the two programs in `dist/CheAppleNotesMCP`. It SHALL refuse to build when the version in `Version.swift`, `Info.plist` and `mcpb/manifest.json` is not the same. The program SHALL have no debug symbols, no absolute path among its search paths for libraries except the ones below `/usr/lib/`, and no path of the Mac that built it; when the compiler or a tool that looks for these paths fails, or finds no program, the build SHALL end in an error and leave the files in `dist/` as they are. Both parts SHALL start and give the version. The build SHALL NOT use the flags with which the Makefile gets around a version of the MCP SDK that Swift 6 refuses, as the builds of 0.4.0 and 0.5.0 did not; with such a version it ends in an error. A new build SHALL remove the files that an older one left in `dist/`, because they belong to another program.
 
 The script SHALL NOT change the version, make a tag, or publish anything.
 
@@ -28,6 +28,18 @@ The script SHALL NOT change the version, make a tag, or publish anything.
 - **GIVEN** `git status` lists a changed file, or a new one that is not in git
 - **WHEN** the step `build` runs
 - **THEN** it ends in an error that says that the release is made from the commit and names the file, and there is no `dist` folder
+
+##### Example: new build
+
+- **GIVEN** a program in `dist/` with its `.sha256` and `.mcpb`, and a built program with a search path in the toolchain
+- **WHEN** the step `build` runs
+- **THEN** the search path is removed, and `dist/` has the new program and neither of the two older files
+
+##### Example: search paths that cannot be read or stay
+
+- **GIVEN** `otool` ends in an error, or says that the file is not a program and ends with 0, or lists the path of the toolchain also after it was removed
+- **WHEN** the step `build` runs
+- **THEN** it ends in an error, which names the path in the last case, and the files in `dist/` are the same as before
 
 ---
 ### Requirement: The program SHALL be signed with what macOS needs to ask for Notes
@@ -50,6 +62,12 @@ The script SHALL NOT change the version, make a tag, or publish anything.
 - **GIVEN** a signed program that has no entitlement, this one with the value `false`, or this one and `com.apple.security.get-task-allow`
 - **WHEN** a step looks at its signature
 - **THEN** the step ends in an error that names `com.apple.security.automation.apple-events`
+
+##### Example: other signature
+
+- **GIVEN** a signed program with another identifier, without the hardened runtime, or signed with an identity that is not a Developer ID
+- **WHEN** the step `sign`, `notarize` or `pack` looks at its signature
+- **THEN** the step ends in an error that says which of the three is wrong
 
 ---
 ### Requirement: Only a notarized program SHALL be packed
@@ -134,7 +152,7 @@ Some versions of the MCP SDK need other flags for the compiler, and a build find
 ---
 ### Requirement: All files of a release SHALL come from one commit
 
-The program, the entitlements, the manifest and the privacy text SHALL be the ones of the commit that was built. Every step SHALL end in an error when `git status` lists a file, a new one too. `build` SHALL write the commit into `dist/.commit`, and `sign`, `notarize` and `pack` SHALL end in an error when another commit is checked out. Such an error SHALL leave the files in `dist/` as they are.
+The program, the entitlements, the manifest and the privacy text SHALL be the ones of the commit that was built. Every step SHALL end in an error when `git status` lists a file, a new one too, whatever the settings of git are. `build` SHALL write the commit into `dist/.commit`, and `sign`, `notarize` and `pack` SHALL end in an error when another commit is checked out. Such an error SHALL leave the files in `dist/` as they are.
 
 #### Scenario: Files change after the build
 
@@ -158,3 +176,31 @@ The program, the entitlements, the manifest and the privacy text SHALL be the on
 - **GIVEN** a program in `dist/`, the commit that it was built from is checked out, and `git status` lists nothing
 - **WHEN** the step `sign`, `notarize` or `pack` runs
 - **THEN** the step works
+
+##### Example: setting that hides new files
+
+- **GIVEN** a new file, and `status.showUntrackedFiles` is `no` in the settings of git
+- **WHEN** the step `build` runs
+- **THEN** it ends in an error that names the file
+
+---
+### Requirement: A release SHALL be built with the package versions of the repository
+
+`Package.resolved` SHALL be in the repository. `scripts/release.sh build` SHALL take the versions in it and no others. When the file is missing, or does not fit `Package.swift`, the step SHALL end in an error that says so and points to the README, and SHALL NOT take other versions or write the file. The README SHALL say how to take newer versions. The other targets of the Makefile use the file as SwiftPM does without an option: they take its versions as long as these fit `Package.swift`.
+
+#### Scenario: Package versions are read
+
+- **WHEN** the step `build` runs
+- **THEN** the program has the packages of `Package.resolved`, or the step ends in an error
+
+##### Example: file in the repository
+
+- **GIVEN** the repository
+- **WHEN** `.gitignore` is read
+- **THEN** it does not name `Package.resolved`, and the file is there
+
+##### Example: versions that do not fit
+
+- **GIVEN** SwiftPM says that the resolved file is out of date or that it is required
+- **WHEN** the step `build` runs
+- **THEN** it ends in an error that says that `Package.resolved` is missing or does not fit `Package.swift`, and the files in `dist/` are the same as before; for any other error of the compiler it says that the build ended in an error
