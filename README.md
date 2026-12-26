@@ -358,6 +358,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 | Version | Changes |
 |---------|---------|
+| v0.7.0 | macOS 15 is required. An idle server no longer wakes up, and MCP 2026-07-28 is served next to the older versions. |
 | v0.6.0 | `delete_note` deletes nothing when it cannot find out where the note is, and `delete_folder` refuses a folder with a folder inside. An argument of the wrong type, a `limit` below 0 and `--cli` input that a tool cannot use are errors. Without Full Disk Access, `list_notes` refuses the filters that it left out before, and its notes have `created_at` and `modified_at`. The folder tools take the id that `list_folders` gives, and a read names the accounts that it does not have. |
 | v0.5.0 | A list or an object for an argument that has to be text, and a date filter that cannot be read, are errors; they were left out without a word. `delete_note` leaves a note that has just gone to Recently Deleted there and answers `deleted: false`. `undo` no longer makes a note twice when the history has two deletes of it. |
 | v0.4.0 | `update_note` with a body alone keeps the title; to change it, give `title`. `list_folders`, and `list_notes` with `folder`, work on macOS 27.4. A folder that does not exist, a failed read and a batch `ids` entry that is not text are errors. `undo` and `redo` stop at a change whose outcome is not known, and `delete_notes_batch` no longer removes a note for good that has just gone to Recently Deleted. |
@@ -367,7 +368,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 ## Technical Details
 
-- **Current Version**: v0.6.0
+- **Current Version**: v0.7.0
 - **macOS**: 15 or later
 - **Swift**: 6.2.3 or later, in Swift 6 language mode (test targets use Swift Testing)
 - **MCP SDK**: modelcontextprotocol/swift-sdk 1.x
