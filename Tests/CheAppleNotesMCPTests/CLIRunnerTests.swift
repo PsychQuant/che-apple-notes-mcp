@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import SQLite3
 import Testing
 @testable import CheAppleNotesMCP
@@ -27,12 +27,12 @@ import Testing
 
     /// What the tool answers to JSON on standard input, or the text of the error.
     private func json(_ tool: String, _ arguments: String) async throws -> String {
-        let input = try CLIRunner.parseJSONInputToValues("{\"tool\": \"\(tool)\", \"arguments\": \(arguments)}")
+        let input = try CheAppleNotesMCP.CLIRunner.parseJSONInputToValues("{\"tool\": \"\(tool)\", \"arguments\": \(arguments)}")
         return await answer(input.tool, input.arguments)
     }
 
     private func options(_ tool: String, _ options: String...) async throws -> String {
-        let input = try CLIRunner.parseOptions(["CheAppleNotesMCP", "--cli", tool] + options, for: server)
+        let input = try CheAppleNotesMCP.CLIRunner.parseOptions(["CheAppleNotesMCP", "--cli", tool] + options, for: server)
         return await answer(input.tool, input.arguments)
     }
 
@@ -118,7 +118,7 @@ import Testing
     /// What `--cli` answers to these words, with JSON on the standard input or without it.
     private func run(_ words: [String], input: String? = nil) async -> String {
         do {
-            let call = try CLIRunner.readCall(["CheAppleNotesMCP", "--cli"] + words, standardInput: { input }, for: server)
+            let call = try CheAppleNotesMCP.CLIRunner.readCall(["CheAppleNotesMCP", "--cli"] + words, standardInput: { input }, for: server)
             return await answer(call.tool, call.arguments)
         } catch { return "Error: \(error.localizedDescription)" }
     }
@@ -166,8 +166,8 @@ import Testing
         #expect(await run([], input: " \n").hasPrefix("Error: Missing tool name."))
         #expect(await run([]).hasPrefix("Error: Missing tool name."))
         for words in [["--limit", "0", "--cli"], ["--limit", "0", "--cli", "list_notes"]] {
-            let error = #expect(throws: CLIRunner.CLIError.self) {
-                _ = try CLIRunner.readCall(["CheAppleNotesMCP"] + words, standardInput: { json }, for: server)
+            let error = #expect(throws: CheAppleNotesMCP.CLIRunner.CLIError.self) {
+                _ = try CheAppleNotesMCP.CLIRunner.readCall(["CheAppleNotesMCP"] + words, standardInput: { json }, for: server)
             }
             #expect(error?.errorDescription == "\"--limit\" is in front of --cli. Options belong after the name of the tool. Nothing was done.")
         }

@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 
 /// Handles --cli mode: parse CLI args or stdin JSON, dispatch to tool handler, print result.
 enum CLIRunner {

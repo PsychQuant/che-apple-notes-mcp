@@ -150,18 +150,18 @@ The files of the repository SHALL NOT have the identity or the name of the keych
 ---
 ### Requirement: Reading the Makefile SHALL NOT start a build
 
-Some versions of the MCP SDK need other flags for the compiler, and a build finds out whether they do. Only a target that uses these flags SHALL start this build, and once at most for each call of `make`. A target that does not use them, such as `clean` and `release-signed`, SHALL NOT start it.
+The Makefile SHALL give the compiler no flags that depend on the version of the MCP SDK, so no target needs a build to find out about them.
 
 #### Scenario: Makefile is read
 
 - **WHEN** `make` is called with a target
-- **THEN** a build for the flags runs only when the target uses them
+- **THEN** `swift` runs only as a step of the target
 
 ##### Example: builds that a target starts
 
 - **GIVEN** a stand-in for `swift` that counts its calls
 - **WHEN** `make -n` is called with each target
-- **THEN** `release-signed` and `clean` call it 0 times, and `build`, `release`, `install`, `test`, `test-unit` and `test-e2e` call it once
+- **THEN** no target calls it
 
 ---
 ### Requirement: All files of a release SHALL come from one commit

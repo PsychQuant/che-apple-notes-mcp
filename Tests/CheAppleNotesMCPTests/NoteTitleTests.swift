@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import Testing
 @testable import CheAppleNotesMCP
 
@@ -7,7 +7,7 @@ import Testing
 /// place of the note and does what Notes did when it was tried on macOS 27.4:
 /// writing the body makes its first line the title, and writing the title
 /// leaves the body alone.
-private final class NotesWithTitles: FakeNotes {
+private final class NotesWithTitles: FakeNotes, @unchecked Sendable {
     /// How often a script wrote the title by itself.
     private(set) var titleWrites = 0
 

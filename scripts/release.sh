@@ -100,7 +100,6 @@ build() {
     trap "rm -rf '$work'" EXIT
     git clone -q --no-hardlinks . "$work/source"
     echo "Building $(git rev-parse --short HEAD) for arm64 and x86_64"
-    # Without the flags of the Makefile for a version of the SDK that Swift 6 refuses: the build then ends in an error.
     for arch in arm64 x86_64; do
         # The option takes the versions of Package.resolved and no others, and ends in an error when they do not fit Package.swift.
         (cd "$work/source" && swift build -c release --force-resolved-versions --arch $arch --scratch-path "$work/$arch" && touch "$work/$arch.built") >"$work/$arch.log" 2>&1 &

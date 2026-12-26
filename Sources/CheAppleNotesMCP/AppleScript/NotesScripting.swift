@@ -3,7 +3,7 @@ import Foundation
 /// What the server needs from Notes.app. `NotesController` implements it with
 /// AppleScript; unit tests use a stand-in, so that delete, undo and the like
 /// can be tested without touching real notes.
-protocol NotesScripting: AnyObject {
+protocol NotesScripting: AnyObject, Sendable {
     // Folders
     func listFolders() throws -> [NotesController.ASFolderRow]
     func createFolder(title: String, account: String?) throws -> String

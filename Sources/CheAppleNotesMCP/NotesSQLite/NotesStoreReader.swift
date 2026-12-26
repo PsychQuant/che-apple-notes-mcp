@@ -5,7 +5,8 @@ private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.sel
 
 /// Read-only wrapper around Notes.app's `NoteStore.sqlite`. All public methods
 /// throw on failure; typical call sites route to AppleScript fallback on throw.
-final class NotesStoreReader {
+/// `@unchecked`: `lock` guards `db`, and the rest is set before `init` returns.
+final class NotesStoreReader: @unchecked Sendable {
     private var db: OpaquePointer?
     /// Calls arrive on several threads and share `db`, which SQLite does not
     /// guard (`SQLITE_OPEN_NOMUTEX`). A function that uses it holds the lock to

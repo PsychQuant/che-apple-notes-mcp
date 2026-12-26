@@ -14,7 +14,7 @@ import Testing
         #expect(LaunchMode(words) == .cli)
         let notes = FakeNotes()
         let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes, keepsUndoHistory: false)
-        let call = try CLIRunner.readCall(["notes"] + words, standardInput: { nil }, for: server)
+        let call = try CheAppleNotesMCP.CLIRunner.readCall(["notes"] + words, standardInput: { nil }, for: server)
         _ = try await server.executeToolCall(name: call.tool, arguments: call.arguments)
         #expect(notes.notes.values.contains { $0.title == word && $0.body.contains(word) })
     }

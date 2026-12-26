@@ -9,7 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A text in the form of a data URL, such as `data: 5, 6`, arrives as it was sent. The call was refused before, because the old MCP library decoded such a text.
 - `make release-signed` no longer stops after Apple accepted the program because the Mac does not know it yet. The step `notarize` asks again every 30 seconds, for up to 15 minutes. When the time is over, the error says that Apple accepted the program and which step to run later. What the tools do does not change. (#109)
+
+### Added
+
+- MCP 2026-07-28, next to the older versions.
+
+### Changed
+
+- **macOS 15 is required**, because swift-sdk 1.0 needs it. 0.6.0 is the last version for macOS 13 and 14.
+- An idle server no longer wakes up. It used to look for input every 10 ms, once for each open client session.
+- swift-sdk 1.x through [che-mcp-kit-swift](https://github.com/PsychQuant/che-mcp-kit-swift), and Swift 6 language mode. Building needs Swift 6.2.3.
 
 ## [0.6.0] - 2026-12-24
 

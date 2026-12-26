@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import Testing
 @testable import CheAppleNotesMCP
 
@@ -37,7 +37,7 @@ import Testing
         #"{"tool": "update_note", "arguments": {"id": "NOTE-3", "title": "New", "body_text": {"text": "a"}}}"#,
     ])
     func `JSON input of the command line is checked too`(input: String) async throws {
-        let (tool, arguments) = try CLIRunner.parseJSONInputToValues(input)
+        let (tool, arguments) = try CheAppleNotesMCP.CLIRunner.parseJSONInputToValues(input)
         await expectRefused("body_text", tool, arguments)
     }
 
@@ -57,7 +57,7 @@ import Testing
     @Test func `An entry in the JSON of an option is checked too`() async throws {
         let server = await CheAppleNotesMCPServer(sqlite: nil, notes: notes)
         let entries = #"[{"title": "A"}, {"title": "B", "body_text": ["a", "b"]}]"#
-        let input = try CLIRunner.parseOptions(["CheAppleNotesMCP", "--cli", "create_notes_batch", "--notes", entries], for: server)
+        let input = try CheAppleNotesMCP.CLIRunner.parseOptions(["CheAppleNotesMCP", "--cli", "create_notes_batch", "--notes", entries], for: server)
         await expectRefused("notes[1].body_text", input.tool, input.arguments)
     }
 
