@@ -5,7 +5,7 @@ import Foundation
 ///
 /// All write operations go through here. Read fallbacks (when FDA is not
 /// granted) also use this class.
-final class NotesController {
+final class NotesController: Sendable {
 
     enum ControllerError: LocalizedError {
         case executionFailed(number: Int, message: String)
@@ -48,10 +48,10 @@ final class NotesController {
 
     // MARK: - Run
 
-    private let runScript: (String) throws -> NSAppleEventDescriptor
+    private let runScript: @Sendable (String) throws -> NSAppleEventDescriptor
 
     /// - Parameter runScript: how a script is executed. Tests give their own.
-    init(runScript: @escaping (String) throws -> NSAppleEventDescriptor = NotesController.execute) {
+    init(runScript: @escaping @Sendable (String) throws -> NSAppleEventDescriptor = NotesController.execute) {
         self.runScript = runScript
     }
 

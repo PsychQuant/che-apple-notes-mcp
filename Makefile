@@ -1,15 +1,12 @@
 BINARY_NAME := CheAppleNotesMCP
 
-# The build runs when a target uses the flags for the first time, and not when this file is read.
-FALLBACK_FLAGS = $(eval FALLBACK_FLAGS := $(shell swift build 2>&1 | grep -q "SendingRisksDataRace" && echo "-Xswiftc -swift-version -Xswiftc 5"))$(FALLBACK_FLAGS)
-
 .PHONY: build release release-signed install clean test test-unit test-e2e
 
 build:
-	swift build $(FALLBACK_FLAGS)
+	swift build
 
 release:
-	swift build -c release $(FALLBACK_FLAGS)
+	swift build -c release
 
 # The files of a release, signed and notarized, in dist/. Nothing is published.
 # Needs DEVELOPER_ID and NOTARY_PROFILE; see "Signing and Notarization" in the README.
@@ -23,11 +20,11 @@ install: release
 	@echo "Installed: ~/bin/$(BINARY_NAME)"
 
 test:
-	swift test $(FALLBACK_FLAGS)
+	swift test
 
 # Unit tests only — safe for CI (no Notes.app, no Automation permission).
 test-unit:
-	swift test $(FALLBACK_FLAGS) --filter CheAppleNotesMCPTests
+	swift test --filter CheAppleNotesMCPTests
 
 # E2E tests — requires Notes.app, Full Disk Access, and Automation permission
 # for the debug binary. Run `make build` implicitly so the subprocess target
@@ -36,7 +33,7 @@ test-unit:
 # AS-fallback tests still run).
 test-e2e: build
 	@./scripts/grant-debug-fda.sh || true
-	swift test $(FALLBACK_FLAGS) --filter CheAppleNotesMCPE2ETests
+	swift test --filter CheAppleNotesMCPE2ETests
 
 clean:
 	swift package clean

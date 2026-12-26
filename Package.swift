@@ -4,22 +4,19 @@ import PackageDescription
 let package = Package(
     name: "CheAppleNotesMCP",
     platforms: [
-        .macOS(.v13)
+        .macOS(.v15)
     ],
     dependencies: [
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", .upToNextMinor(from: "0.12.0"))
+        .package(url: "https://github.com/PsychQuant/che-mcp-kit-swift.git", .upToNextMinor(from: "0.3.0"))
     ],
     targets: [
         .executableTarget(
             name: "CheAppleNotesMCP",
             dependencies: [
-                .product(name: "MCP", package: "swift-sdk")
+                .product(name: "CheMCPKit", package: "che-mcp-kit-swift")
             ],
             path: "Sources/CheAppleNotesMCP",
             exclude: ["Info.plist", "Entitlements.plist"],
-            swiftSettings: [
-                .swiftLanguageMode(.v5)
-            ],
             linkerSettings: [
                 .unsafeFlags([
                     "-Xlinker", "-sectcreate",

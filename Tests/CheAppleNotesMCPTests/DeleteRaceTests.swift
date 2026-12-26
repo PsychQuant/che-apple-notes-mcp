@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import Testing
 @testable import CheAppleNotesMCP
 
@@ -225,7 +225,7 @@ import Testing
     ])
     func `The script deletes only a note that is in another folder`(look: Look) throws {
         // A script object takes the place of the note. A record is a folder, and a text is an account.
-        var wasAsked: Bool?
+        nonisolated(unsafe) var wasAsked: Bool?  // the script runs before the call returns
         let controller = NotesController { source in
             let script = source
                 .replacingOccurrences(of: "tell application \"Notes\"", with: "tell store")

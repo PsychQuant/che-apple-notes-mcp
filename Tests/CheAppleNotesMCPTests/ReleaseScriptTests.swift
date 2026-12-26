@@ -192,9 +192,9 @@ import Testing
     }
 
     // spectra-scenario: release-files / Makefile is read / builds that a target starts
-    @Test(arguments: [("release-signed", 0), ("clean", 0), ("build", 1), ("release", 1), ("install", 1), ("test", 1), ("test-unit", 1), ("test-e2e", 1)])
-    func `Only a target that uses the flags starts a build to find them, and once`(target: String, builds: Int) throws {
-        #expect(try runMake(["-n", target]).builds == builds)
+    @Test(arguments: ["release-signed", "clean", "build", "release", "install", "test", "test-unit", "test-e2e"])
+    func `Reading the Makefile starts no build`(target: String) throws {
+        #expect(try runMake(["-n", target]).builds == 0)
     }
 
     /// Runs `make` with a stand-in for `swift` that counts its calls.

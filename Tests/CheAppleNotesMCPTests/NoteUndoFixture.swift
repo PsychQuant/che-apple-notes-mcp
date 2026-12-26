@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import SQLite3
 import Testing
 @testable import CheAppleNotesMCP
@@ -88,7 +88,7 @@ enum TestStore {
 /// deleted note stays under the same id in Recently Deleted, deleting it there
 /// removes it for good, no note can be made there, and writing the body sets the
 /// title to the first line.
-class FakeNotes: NotesScripting {
+class FakeNotes: NotesScripting, @unchecked Sendable {
     struct StoredNote: Equatable {
         var title: String
         var body: String

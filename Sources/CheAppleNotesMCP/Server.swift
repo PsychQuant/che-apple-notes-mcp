@@ -1,13 +1,15 @@
 import AppKit
 import Foundation
-import MCP
+import CheMCPKit
 
 /// MCP server for Apple Notes.app. Routes read tools to `NotesStoreReader`
 /// (SQLite fast path, with AppleScript fallback) and write tools to
 /// `NotesController` (AppleScript).
-final class CheAppleNotesMCPServer {
+///
+/// `@unchecked`: calls overlap. The tools that change something, and the undo history with them, run on the main thread,
+/// one at a time. `store` has its own locks, and the rest does not change.
+final class CheAppleNotesMCPServer: @unchecked Sendable {
     private let server: Server
-    private let transport: StdioTransport
     let tools: [Tool]
 
     private let store: NotesStore
@@ -49,13 +51,12 @@ final class CheAppleNotesMCPServer {
             version: AppVersion.current,
             capabilities: .init(tools: .init())
         )
-        self.transport = StdioTransport()
         await registerHandlers()
     }
 
-    func run() async throws {
-        try await server.start(transport: transport)
-        await server.waitUntilCompleted()
+    /// Serves standard input and output until the input ends, and then ends the process.
+    func run() async -> Never {
+        await StdioServer.run(server)
     }
 
     // MARK: - Tool definitions
@@ -393,10 +394,10 @@ final class CheAppleNotesMCPServer {
     // MARK: - Handler wiring
 
     private func registerHandlers() async {
-        await server.withMethodHandler(ListTools.self) { [tools] _ in
+        await server.setHandler(for: ListTools.self) { [tools] _, _ in
             ListTools.Result(tools: tools)
         }
-        await server.withMethodHandler(CallTool.self) { [weak self] params in
+        await server.setHandler(for: CallTool.self) { [weak self] params, _ in
             guard let self else {
                 return CallTool.Result(content: [.text("Server unavailable")], isError: true)
             }
@@ -437,13 +438,6 @@ final class CheAppleNotesMCPServer {
     }
 
     func executeToolCall(name: String, arguments: [String: Value]) async throws -> String {
-        // The MCP library decodes a text such as "data: 5, 6" as data. The text cannot be made again from that,
-        // and `stringValue` is nil for it, so the tools would take it as not given.
-        if let lost = Value.object(arguments).pathOfData() {
-            throw NotesServerError.invalidArgument(
-                "\(lost) looks like a data URL (data:…,…), and such a text does not arrive as it was sent. Nothing was done. A text that does not begin with \"data:\" arrives."
-            )
-        }
         try Self.refuseNotText(textArguments(of: name), in: arguments)
         try Self.refuseWrongType(argumentTypes(of: name), in: arguments)
         try refuseTooSmall(of: name, in: arguments)
@@ -1339,26 +1333,6 @@ extension Value {
         case .double(let d): return String(d)
         case .bool(let b): return b ? "true" : "false"
         default: return nil
-        }
-    }
-
-    /// Where the first value is that was decoded as data, for example `notes[1].body_html`.
-    func pathOfData(from path: String = "") -> String? {
-        switch self {
-        case .data:
-            return path
-        case .array(let items):
-            for (index, item) in items.enumerated() {
-                if let found = item.pathOfData(from: "\(path)[\(index)]") { return found }
-            }
-            return nil
-        case .object(let fields):
-            for (name, value) in fields.sorted(by: { $0.key < $1.key }) {
-                if let found = value.pathOfData(from: path.isEmpty ? name : "\(path).\(name)") { return found }
-            }
-            return nil
-        default:
-            return nil
         }
     }
 }

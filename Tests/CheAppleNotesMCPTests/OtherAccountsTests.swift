@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import SQLite3
 import Testing
 @testable import CheAppleNotesMCP
@@ -14,7 +14,7 @@ import Testing
 
     private static let sentence = "Notes keeps other accounts outside the store that this server reads, and this answer has no folders and no notes of them: Office, me@example.com."
 
-    private func makeServer(accounts: @escaping (Set<String>) throws -> [String] = { _ in ["Office", "me@example.com"] }) async throws -> CheAppleNotesMCPServer {
+    private func makeServer(accounts: @escaping @Sendable (Set<String>) throws -> [String] = { _ in ["Office", "me@example.com"] }) async throws -> CheAppleNotesMCPServer {
         let url = directory.url.appendingPathComponent("NoteStore.sqlite")
         if !FileManager.default.fileExists(atPath: url.path) {
             _ = try TestStore.makeReader(in: directory)

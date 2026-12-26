@@ -13,7 +13,8 @@ struct NotesControllerTests {
     // spectra-scenario: note-undo / Call arrives on another thread / script from another thread
     @Test func scriptsRunOnTheMainThreadWhenCalledFromAnotherThread() async throws {
         let (caller, script, answer) = try await Task.detached {
-            var script: Bool?
+            // Set on the main thread, and read after the script has run.
+            nonisolated(unsafe) var script: Bool?
             let controller = NotesController { source in
                 script = onMain()
                 return try NotesController.execute(source)

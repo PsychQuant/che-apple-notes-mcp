@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import MCP
+import CheMCPKit
 @testable import CheAppleNotesMCP
 
 /// Handler-level unit tests that exercise error paths requiring the

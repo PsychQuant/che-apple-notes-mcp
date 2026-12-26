@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import Testing
 @testable import CheAppleNotesMCP
 
@@ -7,7 +7,7 @@ import Testing
 /// `undo` moves a note back or makes it again. A script object takes the place of
 /// the note. It takes the new body, or is the new or the moved note, and answers
 /// the next request with an error.
-private final class NotesThatStop: FakeNotes {
+private final class NotesThatStop: FakeNotes, @unchecked Sendable {
     /// The error after the first change; nil for a script that ends well.
     var stopsWith: Int?
     /// Notes answers every write with -1728 and changes nothing.
@@ -112,7 +112,7 @@ private final class NotesThatStop: FakeNotes {
 }
 
 /// Notes says that a note is gone, and is not asked for the new one.
-private final class NotesThatRefuseANewNote: FakeNotes {
+private final class NotesThatRefuseANewNote: FakeNotes, @unchecked Sendable {
     var refusesWith: NotesController.ControllerError?
     override func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
         if let refusesWith { throw refusesWith }
@@ -121,7 +121,7 @@ private final class NotesThatRefuseANewNote: FakeNotes {
 }
 
 /// Notes makes a note again and answers with an empty text.
-private final class NotesThatGiveNoID: FakeNotes {
+private final class NotesThatGiveNoID: FakeNotes, @unchecked Sendable {
     override func recreateNote(title: String, bodyHTML: String, folderID: String) throws -> String {
         try NotesController { _ in NSAppleEventDescriptor(string: "") }
             .recreateNote(title: title, bodyHTML: bodyHTML, folderID: folderID)

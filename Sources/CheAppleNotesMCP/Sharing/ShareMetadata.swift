@@ -53,9 +53,10 @@ struct ShareMetadata {
         return dict
     }
 
-    private static let iso8601: ISO8601DateFormatter = {
+    /// A new one for each use: calls overlap.
+    private static var iso8601: ISO8601DateFormatter {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
         return f
-    }()
+    }
 }

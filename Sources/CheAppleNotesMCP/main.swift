@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 
 let mode = LaunchMode(Array(CommandLine.arguments.dropFirst()))
 
@@ -62,4 +62,4 @@ if mode == .cli {
 }
 
 let server = try await CheAppleNotesMCPServer()
-try await server.run()
+await server.run()

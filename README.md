@@ -85,8 +85,6 @@ cd che-apple-notes-mcp
 make release && make install
 ```
 
-> **⚠️ Swift 6 / Xcode 18 users:** Do not use `swift build` directly — upstream MCP SDK has a concurrency error ([swift-sdk#214](https://github.com/modelcontextprotocol/swift-sdk/issues/214)). The Makefile auto-detects this and falls back to Swift 5 language mode.
-
 On first use, macOS will prompt for **Notes.app automation** access — click "Allow".
 
 Optionally, grant **Full Disk Access** to `~/bin/CheAppleNotesMCP` in System Settings → Privacy & Security → Full Disk Access to enable the SQLite fast path. Run `~/bin/CheAppleNotesMCP --setup` for interactive guidance.
@@ -215,8 +213,6 @@ Note tools accept the `id` from `list_notes`, `get_note` or `create_note`, and t
 
 Input accepts **either** `body_text` (auto-wrapped in `<div>`, newlines → `<br>`) **or** `body_html` (raw, Notes.app normalizes). Not both.
 
-Over MCP, a call is refused, and nothing is done, when the MCP library takes the whole value of an argument for a data URL, for example `data: 5, 6`. It begins with `data:` and has a comma later. The library decodes such a text before the server sees it, and the text cannot be restored. It does not take every such text for one: `data: 50%, 20%` arrives as it was sent. Put something in front of `data:`, for example `<div>` in a `body_html`. With `--cli` such a text is kept.
-
 Output returns **both** `body_text` and `body_html` for reads with `include_body=true`.
 
 ```jsonc
@@ -290,11 +286,11 @@ Available account names typically include `iCloud`, `On My Mac`, plus any config
 - **Body HTML from SQLite**: an approximation (longest-UTF-8-string scan) without formatting, lists or images. With Full Disk Access, `get_note` answers from SQLite as soon as the note is in the store, also for an id from `create_note`, so writing its `body_html` back with `update_note` removes the formatting.
 - **1 MB body cap** per note.
 - **CloudKit share creation / invitation / revocation**: explicitly NOT implemented — Notes.app's CKContainer is private. Use `prepare_share_note` / `prepare_share_folder` to open the native Share sheet; the user completes invitations manually.
-- Tested on **macOS 13/14/15**; protobuf schema may drift on future macOS.
+- macOS 15 or later. 0.6.0 is the last version for macOS 13 and 14. The protobuf schema may drift on future macOS.
 
 ## Testing
 
-The project ships with two test targets that run under Swift Testing (`@Test` + `#expect`). The server needs a Swift 6.0 toolchain (Xcode 16+ ships it). Both test targets need Swift 6.2, because the unit tests have function names with spaces ([SE-0451](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0451-escaped-identifiers.md)) and `swift test` builds both targets every time.
+The project ships with two test targets that run under Swift Testing (`@Test` + `#expect`). Everything needs Swift 6.2.3; the test targets need at least 6.2 because the unit tests have function names with spaces ([SE-0451](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0451-escaped-identifiers.md)) and `swift test` builds both targets every time.
 
 ```bash
 make test-unit      # Pure-function unit tests — safe for CI, no macOS automation needed
@@ -372,9 +368,9 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 ## Technical Details
 
 - **Current Version**: v0.6.0
-- **macOS**: 13.0 or later
-- **Swift**: 6.0+ toolchain (executable target pinned to Swift 5 language mode; test targets use Swift Testing)
-- **MCP SDK**: modelcontextprotocol/swift-sdk 0.12.x
+- **macOS**: 15 or later
+- **Swift**: 6.2.3 or later, in Swift 6 language mode (test targets use Swift Testing)
+- **MCP SDK**: modelcontextprotocol/swift-sdk 1.x
 - **Architecture**: Universal binary (arm64 + x86_64)
 - **Code signing**: releases are signed with a Developer ID (hardened runtime) and notarized, see [Signing and Notarization](#signing-and-notarization); `make install` signs ad-hoc
 

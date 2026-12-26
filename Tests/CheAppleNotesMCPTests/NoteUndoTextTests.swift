@@ -1,12 +1,12 @@
 import Foundation
-import MCP
+import CheMCPKit
 import Testing
 @testable import CheAppleNotesMCP
 
 /// Runs the script that writes a title and a body back. A script object takes
 /// the place of the note, so the text goes through AppleScript and no
 /// application is asked.
-private final class ScriptRunningNotes: FakeNotes {
+private final class ScriptRunningNotes: FakeNotes, @unchecked Sendable {
     private(set) var written: (body: String, title: String)?
 
     override func restoreNote(id: String, title: String, bodyHTML: String?) throws {

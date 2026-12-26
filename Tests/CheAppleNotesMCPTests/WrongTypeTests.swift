@@ -1,4 +1,4 @@
-import MCP
+import CheMCPKit
 import Testing
 @testable import CheAppleNotesMCP
 
@@ -42,7 +42,7 @@ import Testing
     // spectra-scenario: mcp-arguments / Argument has another type / limit as a text
     @Test func `A limit that is a text is an error and not a list without a limit`() async throws {
         let server = try await makeServer()
-        let (tool, options) = try CLIRunner.parseOptions(["notes", "--cli", "list_notes", "--limit", "abc"], for: server)
+        let (tool, options) = try CheAppleNotesMCP.CLIRunner.parseOptions(["notes", "--cli", "list_notes", "--limit", "abc"], for: server)
         for arguments in [["limit": "1"], options] {
             let error = await #expect(throws: NotesServerError.self) {
                 _ = try await server.executeToolCall(name: tool, arguments: arguments)
@@ -94,7 +94,7 @@ import Testing
             for (tool, texts) in Self.withLimit {
                 let line = ["notes", "--cli", tool, "--limit", "-1"] + texts.flatMap { ["--\($0)", $1] }
                 let arguments = texts.mapValues { Value.string($0) }
-                let typed = try CLIRunner.parseOptions(line, for: server).1
+                let typed = try CheAppleNotesMCP.CLIRunner.parseOptions(line, for: server).1
                 for call in [arguments.merging(["limit": -1]) { $1 }, arguments.merging(["limit": -100]) { $1 }, typed] {
                     let error = await #expect(throws: NotesServerError.self, "\(tool) \(call)") {
                         _ = try await server.executeToolCall(name: tool, arguments: call)
