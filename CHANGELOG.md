@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
 ### Fixed
 
 - A text in the form of a data URL, such as `data: 5, 6`, arrives as it was sent. The call was refused before, because the old MCP library decoded such a text.
